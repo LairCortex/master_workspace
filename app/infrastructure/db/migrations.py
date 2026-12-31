@@ -12,7 +12,9 @@ import shutil
 from pathlib import Path
 
 from sqlalchemy import select
+from sqlalchemy.dialects import sqlite
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.schema import CreateTable
 
 from app.domain.game_calendar import (
     StandardCalendar,
@@ -32,45 +34,44 @@ _LEGACY_IMAGE_MODELS = (OrganizationModel, CharacterModel, LocationModel)
 
 
 async def _migrate_nullable_end_dates(conn):
-    """Make end_date columns nullable in existing databases (SQLite table rebuild)."""
+    """Make end_date columns nullable in existing databases (SQLite table rebuild).
+
+    nri-0030 М5 (Д1): the rebuild never executes the ``CREATE`` text stored in
+    the database — an imported file is untrusted, and its ``sqlite_master``
+    may carry foreign DDL in that text. The target table is created from the
+    in-code schema эталон (``Base.metadata``); the live table is consulted
+    only for its column set. A column-set mismatch is a штатный refusal
+    (``ValueError``), never a repair.
+    """
+    dialect = sqlite.dialect()
     tables = ["events", "organizations", "characters", "items", "locations", "ratings"]
     for table in tables:
         try:
             rows = (await conn.exec_driver_sql(f"PRAGMA table_info({table})")).fetchall()
         except Exception:
             continue
-        for row in rows:
-            # row: (cid, name, type, notnull, dflt_value, pk)
-            if row[1] == "end_date" and row[3] == 1:  # notnull == 1 → needs fix
-                sql_result = (await conn.exec_driver_sql(
-                    f"SELECT sql FROM sqlite_master WHERE type='table' AND name='{table}'"
-                )).scalar()
-                if not sql_result:
-                    break
-                new_sql = re.sub(
-                    r'(end_date\s+\w+)\s+NOT\s+NULL',
-                    r'\1',
-                    sql_result,
-                    flags=re.IGNORECASE,
-                )
-                tmp = f"__{table}_tmp"
-                new_sql = (
-                    new_sql.replace(f'"{table}"', f'"{tmp}"', 1)
-                    .replace(f" {table} ", f" {tmp} ", 1)
-                    .replace(f" {table}(", f" {tmp}(", 1)
-                )
-                if tmp not in new_sql:
-                    new_sql = new_sql.replace(table, tmp, 1)
-                col_names = ", ".join(r[1] for r in rows)
-                await conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
-                await conn.exec_driver_sql(new_sql)
-                await conn.exec_driver_sql(
-                    f"INSERT INTO {tmp} ({col_names}) SELECT {col_names} FROM {table}"
-                )
-                await conn.exec_driver_sql(f"DROP TABLE {table}")
-                await conn.exec_driver_sql(f"ALTER TABLE {tmp} RENAME TO {table}")
-                await conn.exec_driver_sql("PRAGMA foreign_keys=ON")
-                break
+        if not any(row[1] == "end_date" and row[3] == 1 for row in rows):
+            continue  # row: (cid, name, type, notnull, dflt_value, pk)
+        actual_cols = [row[1] for row in rows]
+        orm_table = Base.metadata.tables[table]
+        if set(actual_cols) != {col.name for col in orm_table.columns}:
+            raise ValueError(
+                f"Схема таблицы «{table}» не соответствует ожидаемой: импорт отклонён"
+            )
+        tmp = f"__{table}_tmp"
+        create_sql = str(CreateTable(orm_table).compile(dialect=dialect)).lstrip()
+        create_sql = re.sub(
+            rf"^CREATE TABLE \"?{table}\"?", f"CREATE TABLE {tmp}", create_sql, count=1
+        )
+        col_names = ", ".join(actual_cols)
+        await conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
+        await conn.exec_driver_sql(create_sql)
+        await conn.exec_driver_sql(
+            f"INSERT INTO {tmp} ({col_names}) SELECT {col_names} FROM {table}"
+        )
+        await conn.exec_driver_sql(f"DROP TABLE {table}")
+        await conn.exec_driver_sql(f"ALTER TABLE {tmp} RENAME TO {table}")
+        await conn.exec_driver_sql("PRAGMA foreign_keys=ON")
 
 
 # Tables holding a (start_date, end_date) pair — every one of them carries

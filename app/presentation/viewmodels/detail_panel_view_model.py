@@ -1,6 +1,7 @@
 """Synchronous state and list models for the detail-panel QML island."""
 from __future__ import annotations
 
+import html
 from datetime import date
 from typing import Any, Iterable
 
@@ -27,9 +28,10 @@ from app.presentation.utils.date_utils import (
     AGE_ENTITY_TYPES,
     AGE_LABEL,
     era_flag,
+    event_start_time,
     format_age_words,
     format_duration_words,
-    format_game_date,
+    format_event_range,
 )
 from app.presentation.utils.image_utils import resolve_preview_path
 
@@ -86,15 +88,15 @@ def build_detail_summary(
     if description:
         characteristics = getattr(description, "characteristics", None)
         if characteristics and characteristics.strip():
-            parts.append(f"<b>Хар-ки:</b> {_truncate(characteristics)}")
+            parts.append(f"<b>Хар-ки:</b> {html.escape(_truncate(characteristics), quote=False)}")
         backstory = getattr(description, "backstory", None)
         if backstory and backstory.strip():
-            parts.append(f"<b>Предыстория:</b> {_truncate(backstory)}")
+            parts.append(f"<b>Предыстория:</b> {html.escape(_truncate(backstory), quote=False)}")
 
     if entity_type == "character":
         personality = getattr(entity, "personality", None)
         if personality and personality.strip():
-            parts.append(f"<b>Личность:</b> {_truncate(personality)}")
+            parts.append(f"<b>Личность:</b> {html.escape(_truncate(personality), quote=False)}")
 
     if entity_type in ("organization", "character", "location"):
         tasks = getattr(entity, "tasks", None)
@@ -355,13 +357,14 @@ class DetailPanelViewModel(QObject):
         self._shown_event = event  # kept for the now_changed re-render
         start_coord = getattr(event, "start_date", None)
         start_bc = era_flag(getattr(event, "start_bc", False))
-        start = format_game_date(start_coord, is_bc=start_bc)
-        end = format_game_date(
+        start = format_event_range(
+            start_coord,
+            start_bc,
             getattr(event, "end_date", None),
-            "∞",
-            is_bc=era_flag(getattr(event, "end_bc", False)),
+            era_flag(getattr(event, "end_bc", False)),
+            event_start_time(event),
         )
-        self._date_text = f"{start} — {end}"
+        self._date_text = start
         now = self._now_pair()
         # NRI-0021 task 4.2 (spec «Суффикс строки дат панели»): the event
         # time tail rides the same single duration formula.  A pair the

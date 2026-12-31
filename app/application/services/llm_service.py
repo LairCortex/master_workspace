@@ -180,8 +180,10 @@ class LlmService:
                 request.field_label,
                 request.current_text,
             )
-            log.info("=== SYSTEM PROMPT ===\n%s", system_prompt)
-            log.info("=== USER PROMPT ===\n%s", user_prompt)
+            # NRI-0030 M1/Д4: prompts carry the world prompt and the full
+            # field text — debug-only, the INFO handler must never journal them.
+            log.debug("=== SYSTEM PROMPT ===\n%s", system_prompt)
+            log.debug("=== USER PROMPT ===\n%s", user_prompt)
             return await self._provider.generate(
                 system_prompt=system_prompt,
                 user_prompt=user_prompt,

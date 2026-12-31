@@ -5,10 +5,12 @@
 """
 from __future__ import annotations
 
+import socket
 from pathlib import Path
 from typing import Any
 
 from aiohttp import web
+from yarl import URL
 from aiohttp.web_exceptions import HTTPRequestEntityTooLarge
 
 DEFAULT_PORT = 7845
@@ -27,6 +29,37 @@ def web_static_dir() -> Path:
 
 TABLE_HOST_KEY = web.AppKey("table_host", object)
 THEME_KEY = web.AppKey("theme_runtime", object)
+HOST_ALLOWLIST_KEY = web.AppKey("host_allowlist", frozenset)
+SESSION_COOKIE = "table_session"
+
+
+def _host_allowlist() -> frozenset[str]:
+    """Д3: имена/IP-адреса хоста, допускаемые в заголовке Host (в нижнем регистре).
+
+    Множество считается один раз при сборке приложения: адреса и алиасы машины
+    из ``gethostbyname_ex`` + ``gethostname``/``getfqdn`` + петли.
+    """
+    allowed = {"localhost", "127.0.0.1", "::1"}
+    try:
+        hostname, aliases, addresses = socket.gethostbyname_ex(socket.gethostname())
+        allowed.update(h.lower() for h in (hostname, *aliases, *addresses))
+    except OSError:
+        pass
+    try:
+        allowed.add(socket.getfqdn().lower())
+    except OSError:
+        pass
+    return frozenset(allowed)
+
+
+def _normalize_host(value: str) -> str:
+    """Хост из заголовка без порта; IPv6-скобки сняты, регистр сброшен."""
+    host = value.strip().lower()
+    if host.startswith("["):
+        end = host.find("]")
+        if end != -1:
+            return host[1:end]
+    return host.partition(":")[0]
 
 
 async def handle_index(request: web.Request) -> web.StreamResponse:
@@ -57,10 +90,20 @@ def _service(request: web.Request):
 
 
 def _token_of(request: web.Request) -> str:
+    """Токен сессии: Bearer-заголовок, затем HttpOnly-cookie (Д3, spec).
+
+    Query-строка токена не читает никогда — секрет не должен осесть в
+    истории браузера и в логах посредников. Cookie не принимается из чужого
+    происхождения: флаг ставит middleware-проверка ``Origin``.
+    """
     auth = request.headers.get("Authorization", "")
     if auth.lower().startswith("bearer "):
         return auth[7:].strip()
-    return str(request.query.get("token") or "")
+    if not getattr(request, "_table_cookie_ignored", False):
+        cookie = request.cookies.get(SESSION_COOKIE)
+        if cookie:
+            return cookie
+    return ""
 
 
 def _error_response(exc: Exception) -> web.Response:
@@ -92,6 +135,7 @@ async def handle_join(request: web.Request) -> web.Response:
             str(body.get("pin", "")),
             str(body.get("name", "")),
             int(body["instance_id"]),
+            remote=request.remote or "",
         )
     except (KeyError, TypeError, ValueError):
         return web.json_response({"error": "Некорректный запрос"}, status=400)
@@ -100,16 +144,29 @@ async def handle_join(request: web.Request) -> web.Response:
         if isinstance(exc, TableHostError):
             return _error_response(exc)
         raise
-    return web.json_response({"token": token})
+    response = web.json_response({"token": token})
+    # HttpOnly-cookie: `<img>`, WebSocket-рукопожатие и sendBeacon не умеют
+    # заголовок, токен в query при этом запрещён (spec «Секреты стола»).
+    response.set_cookie(
+        SESSION_COOKIE, token, httponly=True, samesite="Strict", path="/"
+    )
+    return response
 
 
 async def handle_seats(request: web.Request) -> web.Response:
+    """Список мест: PIN в JSON-теле POST, как в join (Д3, spec «Секреты стола»).
+
+    PIN в query-строке не принимается: опрос мест идёт каждые пару секунд,
+    query-секрет осел бы в истории браузера.
+    """
     service = _service(request)
     if service is None:
         return web.json_response({"error": "Стол закрыт"}, status=503)
-    pin = str(request.query.get("pin") or "")
+    body: dict[str, Any] = await request.json()
     try:
-        seats = await service.list_seats(pin)
+        seats = await service.list_seats(
+            str(body.get("pin", "")), remote=request.remote or ""
+        )
     except Exception as exc:
         from app.application.services.table_host_service import TableHostError
         if isinstance(exc, TableHostError):
@@ -239,6 +296,37 @@ async def handle_ws(request: web.Request) -> web.StreamResponse:
 
 
 @web.middleware
+async def _host_allowlist_middleware(request: web.Request, handler):
+    """Д3: чужой Host отвергается до маршрутов — стол недоступен по DNS-rebinding."""
+    if _normalize_host(request.headers.get("Host", "")) not in request.app[
+        HOST_ALLOWLIST_KEY
+    ]:
+        return web.json_response({"error": "Недопустимый Host"}, status=403)
+    return await handler(request)
+
+
+@web.middleware
+async def _origin_cookie_middleware(request: web.Request, handler):
+    """Cookie-сессия принимается только со своего происхождения (spec H3).
+
+    Браузер прикладывает cookie и к запросам чужого сайта, если тот попал в
+    то же site-пространство; сервер подстраховывается: ``Origin`` с чужим или
+    нечитаемым хостом (включая ``null``) гасит cookie-канал, остаётся только
+    Bearer. Запросы без ``Origin`` (обычная навигация, ``<img>``) — штатные
+    однопроходные каналы.
+    """
+    origin = request.headers.get("Origin", "")
+    if origin:
+        try:
+            origin_host = _normalize_host(URL(origin).raw_host or "")
+        except ValueError:
+            origin_host = ""
+        if origin_host not in request.app[HOST_ALLOWLIST_KEY]:
+            request._table_cookie_ignored = True
+    return await handler(request)
+
+
+@web.middleware
 async def _max_size_middleware(request: web.Request, handler):
     try:
         return await handler(request)
@@ -251,10 +339,11 @@ def create_table_host_app(
 ) -> web.Application:
     app = web.Application(
         client_max_size=client_max_size,
-        middlewares=[_max_size_middleware],
+        middlewares=[_host_allowlist_middleware, _origin_cookie_middleware, _max_size_middleware],
     )
     app[TABLE_HOST_KEY] = service
     app[THEME_KEY] = theme
+    app[HOST_ALLOWLIST_KEY] = _host_allowlist()
     static = web_static_dir()
     app.router.add_get("/", handle_index)
     app.router.add_get("/app.css", handle_app_css)
@@ -264,7 +353,7 @@ def create_table_host_app(
     # hand out a stylesheet of unresolved custom properties (a second source).
     app.router.add_get("/static/app.css", handle_app_css)
     app.router.add_post("/api/join", handle_join)
-    app.router.add_get("/api/seats", handle_seats)
+    app.router.add_post("/api/seats", handle_seats)
     app.router.add_get("/api/sheet", handle_sheet)
     app.router.add_post("/api/field", handle_field)
     app.router.add_post("/api/leave", handle_leave)
@@ -285,7 +374,10 @@ class TableHostHttp:
         self._site: web.TCPSite | None = None
 
     async def start(self, host: str = "0.0.0.0", port: int = DEFAULT_PORT) -> None:
-        runner = web.AppRunner(self._app)
+        # access_log=None (Д3): aiohttp пишет строку запроса целиком, включая
+        # query-строку — там не должно быть ни PIN, ни токенов. Отключаем логгер
+        # обращений, корневой INFO-хендлер приложения остаётся полезным.
+        runner = web.AppRunner(self._app, access_log=None)
         await runner.setup()
         site = web.TCPSite(runner, host, port)
         try:

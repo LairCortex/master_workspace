@@ -392,3 +392,44 @@ class TestPanelScreenScenario:
         # after the deferred release a «now» edit must not touch the panel
         now_vm.applyNow(MonthDay(2095, 7, 1), False)
         assert panel.vm.dateText.endswith("· 3 года 2 мес. назад")
+
+
+# ── NRI-0030 M3/Д6: user text enters the summary only escaped ───────────────
+
+def test_user_markup_reaches_the_summary_literally():
+    """«<b>»/«<img>» in a user field print as literal text, never as markup
+    (Д6) — characteristics, backstory and personality all pass html.escape."""
+    entity = SimpleNamespace(
+        id=1,
+        name="Герой",
+        rating=None,
+        personality="Рискует <b>головой</b>",
+        description=SimpleNamespace(
+            characteristics="Любит <img src=\"x.png\">",
+            backstory="Тайна <b>происхождения</b> <img src=\"secret.png\">",
+        ),
+    )
+    summary = build_detail_summary(entity, "character")
+    assert "&lt;b&gt;происхождения&lt;/b&gt;" in summary
+    assert "&lt;img src=\"secret.png\"&gt;" in summary
+    assert "Рискует &lt;b&gt;головой&lt;/b&gt;" in summary
+    assert "Любит &lt;img" in summary
+    assert "<b>Предыстория:</b> Тайна <b>" not in summary
+    assert "<img" not in summary.split("Предыстория:", 1)[1]
+
+
+def test_ordinary_summary_text_survives_the_escape_unchanged():
+    entity = SimpleNamespace(
+        id=1,
+        name="Герой",
+        rating=None,
+        personality="Спокойный, но упрямый",
+        description=SimpleNamespace(
+            characteristics="Рост 180 см, вес 80 кг",
+            backstory="Сирота из порта, любит море.",
+        ),
+    )
+    summary = build_detail_summary(entity, "character")
+    assert "<b>Предыстория:</b> Сирота из порта, любит море." in summary
+    assert "<b>Хар-ки:</b> Рост 180 см, вес 80 кг" in summary
+    assert "<b>Личность:</b> Спокойный, но упрямый" in summary

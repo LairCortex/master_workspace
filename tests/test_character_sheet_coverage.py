@@ -532,7 +532,10 @@ async def test_http_ws_idle_loop(async_session):
     from aiohttp.test_utils import TestClient, TestServer
 
     from app.application.services.table_host_service import TableHostService
-    from app.infrastructure.table_host.http import create_table_host_app
+    from app.infrastructure.table_host.http import (
+        SESSION_COOKIE,
+        create_table_host_app,
+    )
 
     sheet_repo = CharacterSheetRepository(async_session)
     inst_repo = CharacterSheetInstanceRepository(async_session)
@@ -546,7 +549,10 @@ async def test_http_ws_idle_loop(async_session):
     token = await host.join(host.pin, "Вася", inst.id)
     app = create_table_host_app(host)
     async with TestClient(TestServer(app)) as client:
-        ws = await client.ws_connect("/ws", params={"token": token})
+        client.session.cookie_jar.update_cookies_from_headers(
+            [f"{SESSION_COOKIE}={token}; Path=/"], client.make_url("/")
+        )
+        ws = await client.ws_connect("/ws")
         await ws.send_str("ping")
         await ws.close()
 
@@ -804,3 +810,43 @@ async def test_preset_dialog_remaining_branches(
     await d._on_ok()
     d._show_error(RuntimeError("show failed"))
     d.close()
+
+
+# ── NRI-0030 Д9 (M6.2): a closed sheet releases the global image store ──────
+
+async def test_closed_fill_dialog_releases_sheet_image_store(async_session, qapp):
+    from app.presentation.qml import sheet_image_provider as sip
+
+    sheet_repo = CharacterSheetRepository(async_session)
+    inst_repo = CharacterSheetInstanceRepository(async_session)
+    sheet_svc = CharacterSheetService(sheet_repo, instance_repo=inst_repo)
+    inst_svc = CharacterSheetInstanceService(inst_repo, sheet_svc)
+    row = await sheet_svc.create("Отвязка хранилища")
+    inst = await inst_svc.create("Лист", row.id)
+
+    class Store:
+        pass
+
+    store = Store()
+    d = CharacterSheetFillDialog(inst_svc, sheet_svc, inst.id, image_store=store)
+    assert sip._pending_store is store
+    d.close()
+    assert sip._pending_store is None
+
+
+async def test_closed_editor_dialog_releases_sheet_image_store(async_session, qapp):
+    from app.presentation.qml import sheet_image_provider as sip
+
+    sheet_repo = CharacterSheetRepository(async_session)
+    inst_repo = CharacterSheetInstanceRepository(async_session)
+    sheet_svc = CharacterSheetService(sheet_repo, instance_repo=inst_repo)
+    row = await sheet_svc.create("Отвязка правки")
+
+    class Store:
+        pass
+
+    store = Store()
+    d = CharacterSheetEditorDialog(sheet_svc, row.id, image_store=store)
+    assert sip._pending_store is store
+    d.close()
+    assert sip._pending_store is None

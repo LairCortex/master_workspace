@@ -63,6 +63,32 @@ APP_CSS_PATH = (
     / "views" / "table_host" / "web" / "app.css"
 )
 
+class _ListenerRecord:
+    """One ``ThemeRuntime`` subscription (NRI-0030 Д8).
+
+    A bound method rides a :class:`weakref.WeakMethod`: the dead owner
+    silently drops the subscription and is never kept alive by it — the
+    «слушатели не переживают окно» norm. Any other callable (a lambda
+    closing over a window) is held strongly by this record, so it keeps
+    answering theme changes until ``ThemeRuntime.remove_listener`` retires
+    this very record — the explicit-unsubscribe path every caller takes.
+    """
+
+    __slots__ = ("_weak", "_strong")
+
+    def __init__(self, callback: Callable[[], None]) -> None:
+        if inspect.ismethod(callback):
+            self._weak: weakref.ReferenceType | None = weakref.WeakMethod(callback)
+            self._strong: Callable[[], None] | None = None
+        else:
+            self._weak = None
+            self._strong = callback
+
+    def callback(self) -> Callable[[], None] | None:
+        """The live callback, or ``None`` once a weak owner has died."""
+        return self._strong if self._strong is not None else self._weak()
+
+
 class ThemeRuntime:
     """Single source of the compiled theme for Qt chrome and web CSS."""
 
@@ -188,11 +214,14 @@ class ThemeRuntime:
 
     # ---- change notifications ----
 
-    def add_listener(self, callback: Callable[[], None]) -> weakref.ReferenceType:
+    def add_listener(self, callback: Callable[[], None]) -> "_ListenerRecord":
         """Call ``callback()`` after a theme change was applied.
 
-        Held weakly (bound methods included), so a closed window never keeps
-        the subscription — nor is kept alive by it. Re-subscribing the same
+        A bound method is held weakly (``WeakMethod``): a closed window
+        silently drops its subscription — nor is it kept alive by one; any
+        other callable is held strongly by the returned record and answers
+        theme changes until it is unsubscribed by handle (NRI-0030 Д8).
+        Re-subscribing the same
         callback is a no-op (mirrors ``register`` de-duplication for widgets):
         a double ``refresh_content`` per switch would only double the work.
 
@@ -202,14 +231,14 @@ class ThemeRuntime:
         collector — a dialog outlives its island as a child of the main
         window, and its handler then fires on half-dead content.
         """
-        ref = weakref.WeakMethod(callback) if inspect.ismethod(callback) else weakref.ref(callback)
+        record = _ListenerRecord(callback)
         # Bound methods re-create on attribute access, so compare with ``==``
         # (WeakMethod exposes the live bound method; identity would miss).
-        self._listeners = [r for r in self._listeners if r() != callback]
-        self._listeners.append(ref)
-        return ref
+        self._listeners = [r for r in self._listeners if r.callback() != callback]
+        self._listeners.append(record)
+        return record
 
-    def remove_listener(self, handle: weakref.ReferenceType | None) -> None:
+    def remove_listener(self, handle: "_ListenerRecord | None") -> None:
         """Drop the subscription ``add_listener`` returned for its callback.
 
         Unknown, already-dropped or ``None`` handles are a silent no-op:
@@ -223,7 +252,7 @@ class ThemeRuntime:
     @property
     def subscribers(self) -> tuple:
         """Currently alive change listeners (dead ones simply disappear)."""
-        return tuple(callback for callback in (ref() for ref in self._listeners) if callback is not None)
+        return tuple(callback for callback in (r.callback() for r in self._listeners) if callback is not None)
 
     def _notify_listeners(self) -> None:
         """Notify subscribers; a listener failure is contained (logged), never
@@ -233,7 +262,7 @@ class ThemeRuntime:
         """
         alive: list = []
         for ref in self._listeners:
-            callback = ref()
+            callback = ref.callback()
             if callback is None:
                 continue  # the window/dialog behind it is gone
             alive.append(ref)

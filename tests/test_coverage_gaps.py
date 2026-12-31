@@ -177,28 +177,29 @@ class _ScalarResult:
         return self._scalar
 
 
-class _NoSqlConn:
-    """PRAGMA works, but the table has no sqlite_master entry."""
+class _NoEndDateConn:
+    """PRAGMA works, but no table has a NOT NULL end_date — nothing to rebuild."""
 
     async def exec_driver_sql(self, sql):
         if sql.startswith("PRAGMA table_info"):
-            return _ScalarResult([(0, "end_date", "DATE", 1, None, 0)], None)
+            return _ScalarResult([(0, "end_date", "DATE", 0, None, 0)], None)
         return _ScalarResult([], None)
 
 
-async def test_migrate_end_dates_missing_sql():
+async def test_migrate_end_dates_nothing_to_rebuild():
     from app.infrastructure.db.migrations import _migrate_nullable_end_dates
 
-    await _migrate_nullable_end_dates(_NoSqlConn())
+    await _migrate_nullable_end_dates(_NoEndDateConn())
 
 
-async def test_migrate_end_dates_fallback_rename(tmp_path):
-    """DDL where the table name is not adjacent to space/paren/quotes: the
-    naive replace chain misses and the first-occurrence rename is used."""
+async def test_migrate_end_dates_foreign_schema_refused(tmp_path):
+    """nri-0030 М5: a hand-crafted table whose column set differs from the
+    ORM эталон is a штатный refusal — the rebuild never executes the stored
+    CREATE text and never repairs a foreign schema."""
     from app.infrastructure.db.database import create_engine
     from app.infrastructure.db.migrations import _migrate_nullable_end_dates
 
-    engine = create_engine(f"sqlite+aiosqlite:///{tmp_path / 'fallback.db'}")
+    engine = create_engine(f"sqlite+aiosqlite:///{tmp_path / 'foreign.db'}")
     try:
         async with engine.begin() as conn:
             await conn.exec_driver_sql(
@@ -212,23 +213,16 @@ async def test_migrate_end_dates_fallback_rename(tmp_path):
                 "INSERT INTO items (id, end_date) VALUES (1, '1200-01-01')"
             )
 
-        async with engine.begin() as conn:
-            await _migrate_nullable_end_dates(conn)
+        with pytest.raises(ValueError, match="импорт отклонён"):
+            async with engine.begin() as conn:
+                await _migrate_nullable_end_dates(conn)
 
         async with engine.connect() as conn:
-            notnull = 1
+            notnull = 0
             for row in (await conn.exec_driver_sql("PRAGMA table_info(items)")).fetchall():
                 if row[1] == "end_date":
                     notnull = row[3]
-            name = (await conn.exec_driver_sql(
-                "SELECT name FROM sqlite_master WHERE type='table' AND name='items'"
-            )).scalar()
-        assert notnull == 0
-        assert name == "items"
-        async with engine.connect() as conn:
-            from sqlalchemy import text
-            # The row survived the rebuild
-            assert (await conn.execute(text("SELECT COUNT(*) FROM items"))).scalar() == 1
+        assert notnull == 1  # untouched: refusal, not repair
     finally:
         await engine.dispose()
 

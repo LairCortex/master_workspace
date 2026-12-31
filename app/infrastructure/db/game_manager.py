@@ -58,6 +58,29 @@ def get_images_dir(db_path: str | Path) -> Path:
     return Path(db_path).parent / _IMAGES_DIR_NAME
 
 
+def validate_game_dir_name(name: str) -> str:
+    """Validate a name used as a game directory directly under ``games/``.
+
+    nri-0030 Д1 (H1): a name coming from the outside world (a .nri archive's
+    ``meta.json``, user input) must be a single bare path component — the
+    empty string, ``.``, ``..`` and anything containing separators
+    (``Path(name).name != name``, which covers ``../`` traversal and absolute
+    paths alike) are refused before any filesystem call. A backslash is a
+    separator only on Windows, but a .nri archive travels between OSes, so
+    it is refused everywhere. Raises ``ValueError`` with an RU message;
+    callers keep their own UX around it.
+    """
+    if (
+        not isinstance(name, str)
+        or not name
+        or name in (".", "..")
+        or "\\" in name
+        or Path(name).name != name
+    ):
+        raise ValueError(f"Недопустимое имя игры: {name!r}")
+    return name
+
+
 def list_games() -> list[GameInfo]:
     """Scan the games directory and return info about each game.
 
@@ -95,6 +118,7 @@ def create_game(name: str) -> Path:
     safe_name = name.strip()
     if not safe_name:
         raise ValueError("Game name cannot be empty")
+    validate_game_dir_name(safe_name)
     games_dir = get_games_dir()
     game_dir = games_dir / safe_name
     if game_dir.exists() or (games_dir / f"{safe_name}.db").exists():
@@ -132,7 +156,12 @@ def delete_game(path: str) -> None:
     if not p.exists() or p.suffix != ".db":
         return
     if p.name == _DB_NAME:
-        shutil.rmtree(p.parent)
+        game_dir = p.parent
+        validate_game_dir_name(game_dir.name)
+        games_dir = get_games_dir()
+        if not game_dir.resolve().is_relative_to(games_dir.resolve()):
+            raise ValueError(f"Каталог игры вне games/: {game_dir}")
+        shutil.rmtree(game_dir)
     else:
         p.unlink()
 
@@ -227,6 +256,10 @@ def import_game(archive_path: str | Path) -> Path:
             raise ValueError(f"Повреждён meta.json: {e}") from e
 
         game_name = meta.get("game_name", archive_path.stem)
+        # H1 (nri-0030 Д1): the archive names its own destination — sanitize
+        # before any path arithmetic so traversal/absolute names are refused
+        # with a reason, before a temp directory even exists.
+        validate_game_dir_name(game_name)
         target = games_dir / game_name
         if target.exists() or (games_dir / f"{game_name}.db").exists():
             raise FileExistsError(f"Игра '{game_name}' уже существует")
@@ -251,6 +284,11 @@ def import_game(archive_path: str | Path) -> Path:
                     raise ValueError(f"Повреждён файл в архиве: {name}")
 
             (tmp_dir / _IMAGES_DIR_NAME).mkdir(exist_ok=True)
+            # Belt over suspenders before the rename lands: whatever
+            # ``games/`` looks like (a symlinked slot included), the final
+            # destination must resolve inside it (nri-0030 Д1).
+            if not target.resolve().is_relative_to(games_dir.resolve()):
+                raise ValueError(f"Целевой каталог игры вне games/: {game_name}")
             tmp_dir.rename(target)
         except Exception:
             shutil.rmtree(tmp_dir, ignore_errors=True)

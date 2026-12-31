@@ -114,6 +114,15 @@ class TestJoin:
         stored = json.loads(row.values)
         assert stored[_fid] == "было"
 
+    async def test_join_before_start_is_rejected(self, async_session: AsyncSession):
+        # Д3: без запущенного стола PIN сверять не с чем — штатный отказ.
+        sheet_svc, inst_svc, host = await _services(async_session)
+        _tid, _fid, instances = await _seed(sheet_svc, inst_svc, 1)
+        host.seat(instances[0].id)
+        assert not host.is_running
+        with pytest.raises(InvalidPinError):
+            await host.join("000000", "Вася", instances[0].id)
+
     async def test_name_unique_across_table(self, async_session: AsyncSession):
         sheet_svc, inst_svc, host = await _services(async_session)
         _tid, _fid, instances = await _seed(sheet_svc, inst_svc, 2)

@@ -417,6 +417,13 @@ class MainWindow(QMainWindow):
         ):
             island.release_island()
 
+        # NRI-0030 Д9 (M6.3): the journal handler dies with the window —
+        # the root logger must not outlive it holding an open descriptor.
+        if self._file_handler is not None:
+            logging.getLogger().removeHandler(self._file_handler)
+            self._file_handler.close()
+            self._file_handler = None
+
     def closeEvent(self, event) -> None:  # noqa: N802 — Qt API
         # The ordinary leaving route runs the very same teardown (the game
         # switch may also call shutdown() explicitly earlier — idempotent on
@@ -434,6 +441,12 @@ class MainWindow(QMainWindow):
             # root-wide threshold and promises exactly what it will get.
             log_path = NRI_MANAGER_DIR / _LOG_FILENAME
             log_path.parent.mkdir(parents=True, exist_ok=True)
+            # NRI-0030 M2/Д4: the journal may hold sensitive text — the file
+            # is opened 0600 before the handler touches it, and the chmod
+            # repairs a file that predates this fix (and any umask surprise).
+            _fd = os.open(str(log_path), os.O_CREAT | os.O_WRONLY | os.O_APPEND, 0o600)
+            os.close(_fd)
+            os.chmod(log_path, 0o600)
             self._file_handler = logging.handlers.RotatingFileHandler(
                 str(log_path),
                 maxBytes=_LOG_MAX_BYTES,

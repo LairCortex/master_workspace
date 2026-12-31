@@ -70,7 +70,7 @@ async def test_http_503_when_closed():
     app = create_table_host_app(None)
     async with TestClient(TestServer(app)) as client:
         assert (await client.post("/api/join", json={"pin": "1", "name": "a", "instance_id": 1})).status == 503
-        assert (await client.get("/api/seats?pin=0000")).status == 503
+        assert (await client.post("/api/seats", json={"pin": "0000"})).status == 503
         assert (await client.get("/api/sheet")).status == 503
         assert (await client.post("/api/field", json={"field_id": "x", "value": 1})).status == 503
         assert (await client.post("/api/image", data=b"", headers={"Content-Type": "text/plain"})).status == 503
@@ -91,7 +91,7 @@ async def test_join_seats_sheet_field_http(async_session: AsyncSession):
             "/api/join", json={"pin": "0000", "name": "Вася", "instance_id": inst.id}
         )
         assert wrong.status == 403
-        seats = await client.get(f"/api/seats?pin={host.pin}")
+        seats = await client.post("/api/seats", json={"pin": host.pin})
         assert seats.status == 200
         body = await seats.json()
         assert body["seats"][0]["instance_id"] == inst.id
@@ -120,10 +120,20 @@ async def test_join_seats_sheet_field_http(async_session: AsyncSession):
             "/api/image/999", headers={"Authorization": f"Bearer {token}"}
         )
         assert missing.status == 404
+        # Query-токен не читается никогда: «bad» в query не помогает —
+        # без cookie-сессии рукопожатие получает kicked.
+        client.session.cookie_jar.clear()
         ws = await client.ws_connect("/ws", params={"token": "bad"})
         kicked = await ws.receive_json()
         assert kicked["type"] == "kicked"
         await ws.close()
+        # С cookie от join рукопожатие проходит, токен из query игнорируется.
+        client.session.cookie_jar.update_cookies_from_headers(
+            [f"table_session={token}; Path=/"], client.make_url("/")
+        )
+        ws2 = await client.ws_connect("/ws", params={"token": "bad"})
+        assert not ws2.closed
+        await ws2.close()
 
 
 async def test_coerce_and_commit_types(async_session: AsyncSession):
@@ -464,8 +474,14 @@ async def test_http_unexpected_errors_and_table_host_status(async_session: Async
             json={"pin": host.pin, "name": "Петя", "instance_id": inst.id},
         )
         assert again.status == 409
+        # cookie от join действует без заголовка; неверный Bearer важнее
+        # cookie и даёт отказ, неверный токен в query не читается вовсе.
         sheet_bad = await client.get("/api/sheet")
-        assert sheet_bad.status == 409
+        assert sheet_bad.status == 200
+        bearer_bad = await client.get(
+            "/api/sheet", headers={"Authorization": "Bearer nope"}
+        )
+        assert bearer_bad.status == 409
         field_bad = await client.post(
             "/api/field",
             json={"field_id": "x", "value": 1},
@@ -513,9 +529,10 @@ async def test_http_unexpected_errors_and_table_host_status(async_session: Async
             headers={"Authorization": f"Bearer {token}"},
         )
         assert stored_err.status == 400
-        seats_pin = await client.get("/api/seats?pin=0000")
+        seats_pin = await client.post("/api/seats", json={"pin": "0000"})
         assert seats_pin.status == 403
-        sheet_q = await client.get(f"/api/sheet?token={token}")
+        # cookie от join выше query по каналу: неверный токен в query не читается.
+        sheet_q = await client.get(f"/api/sheet?token=not-{token}")
         assert sheet_q.status == 200
 
     class Exploding:
@@ -552,7 +569,7 @@ async def test_http_unexpected_errors_and_table_host_status(async_session: Async
             "/api/join", json={"pin": "1", "name": "a", "instance_id": 1}
         )
         assert join.status == 500
-        seats = await client.get("/api/seats?pin=1")
+        seats = await client.post("/api/seats", json={"pin": "1"})
         assert seats.status == 500
         sheet = await client.get("/api/sheet")
         assert sheet.status == 500

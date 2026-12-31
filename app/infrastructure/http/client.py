@@ -12,7 +12,13 @@ READ_TIMEOUT = 120.0
 def create_default_client() -> httpx.AsyncClient:
     """Create an ``httpx.AsyncClient`` with the application's default timeouts."""
     timeout = httpx.Timeout(READ_TIMEOUT, connect=CONNECT_TIMEOUT)
-    return httpx.AsyncClient(timeout=timeout, follow_redirects=True)
+    # Д7: never follow redirects (a 3xx is a plain error response for the
+    # provider, an off-host Location must not be chased silently) and never
+    # honour HTTP(S)_PROXY from the environment (requests go to the explicit
+    # base_url directly).
+    return httpx.AsyncClient(
+        timeout=timeout, follow_redirects=False, trust_env=False
+    )
 
 
 class AppHttpClient:

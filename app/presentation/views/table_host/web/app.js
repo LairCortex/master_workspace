@@ -51,7 +51,11 @@
       seatsEl.innerHTML = "";
       return;
     }
-    var resp = await fetch("/api/seats?pin=" + encodeURIComponent(pin));
+    var resp = await fetch("/api/seats", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pin: pin }),
+    });
     var data = await resp.json();
     if (!resp.ok) {
       setStatus(data.error || "Неверный PIN", true);
@@ -234,7 +238,7 @@
     } else if (field.type === "image") {
       var img = document.createElement("img");
       if (typeof current === "number") {
-        img.src = "/api/image/" + current + "?token=" + encodeURIComponent(token);
+        img.src = "/api/image/" + current;
       }
       var file = document.createElement("input");
       file.type = "file";
@@ -313,7 +317,7 @@
       return;
     }
     values[fieldId] = data.image_id;
-    imgEl.src = "/api/image/" + data.image_id + "?token=" + encodeURIComponent(token);
+    imgEl.src = "/api/image/" + data.image_id;
   }
 
   function applyRemoteValue(fieldId, value) {
@@ -334,7 +338,7 @@
         if (value === null || value === undefined) {
           img.removeAttribute("src");
         } else {
-          img.src = "/api/image/" + value + "?token=" + encodeURIComponent(token);
+          img.src = "/api/image/" + value;
         }
       }
     } else {
@@ -354,7 +358,7 @@
 
   function openWs() {
     var proto = location.protocol === "https:" ? "wss:" : "ws:";
-    ws = new WebSocket(proto + "//" + location.host + "/ws?token=" + encodeURIComponent(token));
+    ws = new WebSocket(proto + "//" + location.host + "/ws");
     ws.onmessage = function (ev) {
       var msg;
       try {
@@ -445,6 +449,6 @@
     if (!token) {
       return;
     }
-    navigator.sendBeacon("/api/leave?token=" + encodeURIComponent(token));
+    navigator.sendBeacon("/api/leave");
   });
 })();

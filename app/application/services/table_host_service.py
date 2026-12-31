@@ -75,6 +75,10 @@ class Occupancy:
     ws: Any = None
 
 
+# H3 (Д3): порог неверных PIN с одного адреса до бана.
+PIN_FAILURE_LIMIT = 5
+
+
 def _new_pin(previous: str | None) -> str:
     # TB6 (NRI-0016): six digits — the web client's maxlength/check (see
     # table_host/web) are pinned to this length in tests/ui.
@@ -101,6 +105,10 @@ class TableHostService:
         self._tokens: dict[str, int] = {}
         self._pin: str | None = None
         self._running = False
+        # H3 (Д3): неверные PIN считаются по адресу источника; бан живёт до
+        # stop()/следующего start().
+        self._pin_failures: dict[str, int] = {}
+        self._banned_remotes: set[str] = set()
         self._port = DEFAULT_PORT
         self._on_values_changed: list[Callable[[int, str, Any], None]] = []
         self._on_occupancy_changed: list[Callable[[], None]] = []
@@ -163,6 +171,25 @@ class TableHostService:
 
     # -- lifecycle ----------------------------------------------------------
 
+    def _require_valid_pin(self, pin: str, remote: str) -> None:
+        """H3 (Д3): сверка через compare_digest, бан адреса после лимита ошибок.
+
+        Бан живёт до stop()/следующего start(); banned-remote отвергается даже
+        с верным PIN.
+        """
+        if not self._running or self._pin is None:
+            raise InvalidPinError()
+        if remote in self._banned_remotes:
+            raise InvalidPinError()
+        if secrets.compare_digest(pin.encode(), self._pin.encode()):
+            self._pin_failures.pop(remote, None)
+            return
+        attempts = self._pin_failures.get(remote, 0) + 1
+        self._pin_failures[remote] = attempts
+        if attempts >= PIN_FAILURE_LIMIT:
+            self._banned_remotes.add(remote)
+        raise InvalidPinError()
+
     async def start(self, port: int = DEFAULT_PORT) -> None:
         if not self._seated_ids:
             raise EmptySeatingError()
@@ -176,6 +203,9 @@ class TableHostService:
         self._running = True
         self._occupancy.clear()
         self._tokens.clear()
+        # Д3: новая попытка стола — чистый бан-лист.
+        self._pin_failures.clear()
+        self._banned_remotes.clear()
 
     async def stop(self) -> None:
         for occ in list(self._occupancy.values()):
@@ -183,15 +213,18 @@ class TableHostService:
         self._occupancy.clear()
         self._tokens.clear()
         self._running = False
+        self._pin_failures.clear()
+        self._banned_remotes.clear()
         if self._http is not None:
             await self._http.stop()
         self._notify_occupancy()
 
     # -- join / sheet / field -----------------------------------------------
 
-    async def join(self, pin: str, name: str, instance_id: int) -> str:
-        if not self._running or pin != self._pin:
-            raise InvalidPinError()
+    async def join(
+        self, pin: str, name: str, instance_id: int, remote: str = ""
+    ) -> str:
+        self._require_valid_pin(pin, remote)
         name = (name or "").strip()
         if not name:
             raise FieldCommitError("Имя не может быть пустым")
@@ -228,9 +261,10 @@ class TableHostService:
             "name": row.name,
         }
 
-    async def list_seats(self, pin: str) -> list[dict[str, Any]]:
-        if not self._running or pin != self._pin:
-            raise InvalidPinError()
+    async def list_seats(
+        self, pin: str, remote: str = ""
+    ) -> list[dict[str, Any]]:
+        self._require_valid_pin(pin, remote)
         out: list[dict[str, Any]] = []
         for instance_id in sorted(self._seated_ids):
             row = await self._instance_service.get(instance_id)

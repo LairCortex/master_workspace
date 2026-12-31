@@ -230,8 +230,19 @@ class ImageStore:
                     self._safe_unlink(p)
 
         for row in rows:
-            orig = original_path(self._image_dir, row.sha256, row.ext)
-            prev = preview_path(self._image_dir, row.sha256)
+            try:
+                orig = original_path(self._image_dir, row.sha256, row.ext)
+                prev = preview_path(self._image_dir, row.sha256)
+            except ValueError as exc:
+                # nri-0030 Д2: a stored sha256/ext that is not a valid content
+                # address is a broken record — the same штатный path as «no
+                # original» (row dropped, references nulled). Deliberately no
+                # file operation here: an invalid address must never reach
+                # the filesystem at all.
+                logger.error("Broken image record %s dropped: %s", row.id, exc)
+                await self._null_references(row.id)
+                await self._session.delete(row)
+                continue
 
             if not orig.exists():
                 # The preview (if present) becomes an orphan file once the row

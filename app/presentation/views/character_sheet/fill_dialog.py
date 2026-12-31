@@ -310,6 +310,9 @@ class CharacterSheetFillDialog(IslandDialogMixin, QDialog):
         self._closing = True
         self._cancel_tasks()
         self._teardown_vm_links()
+        # NRI-0030 Д9 (M6.2): a closed sheet must not leave its game's
+        # ImageStore in the global image://sheet provider.
+        bind_sheet_image_store(None)
         super().closeEvent(event)
 
     # ── island release — IslandDialogMixin (deferred one loop turn after
