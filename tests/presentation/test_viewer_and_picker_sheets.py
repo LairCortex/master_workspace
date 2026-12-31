@@ -259,6 +259,57 @@ def test_picker_enter_is_ok_and_escape_stays_cancel(qtbot):
     dialog.reject()
 
 
+def test_enter_in_the_picker_search_field_is_not_the_ok_key(qtbot):
+    """NRI-0029 Д2, the mention popup's neighbour: while the focus sits in the
+    search field, Return is the field's own key — the scene accepts it, so the
+    sheet's PR-029 default-key bridge never sees it and the picker stays open
+    with its filter. Off the field Enter is ОК again, Escape stays the cancel."""
+    from PySide6.QtWidgets import QApplication
+
+    host = _host(qtbot)
+    wiring = _make_wiring()
+    _spy(wiring)
+
+    dialog, entities = _event_dialog_with_candidates(qtbot, wiring, host)
+    dialog._open_related_picker("characters", "Персонажи")
+    picker = _live_picker(dialog)
+
+    field = find_item(picker.quick, "relatedPickerSearchField")
+    field.forceActiveFocus()
+    QApplication.processEvents()
+    assert field.property("activeFocus") is True
+
+    # Filter the list through the field's own channel (the typed half of the
+    # channel is Cyrillic, keyClicks cannot reach it offscreen), then Enter:
+    # the field keeps the key, the sheet lives with its filter.
+    field.setProperty("text", "Один")
+    assert picker.vm.filterText == "Один"
+    QTest.keyClick(picker.quick, Qt.Key.Key_Return)
+    assert picker.isVisible()
+    assert picker.vm.filterText == "Один"  # the filter survived its own Enter
+    assert dialog.vm.characters.get_current_ids() == []
+
+    # Escape is NOT re-taken by the field: it climbs to the dialog as the
+    # cancel twin — focus in the search field changes nothing there.
+    QTest.keyClick(picker.quick, Qt.Key.Key_Escape)
+    qtbot.waitUntil(lambda: not picker.isVisible(), timeout=3000)
+    assert dialog.vm.characters.get_current_ids() == []
+
+    # The reopened picker: Enter off the field is the ОК twin again — and it
+    # commits through the filter: the visible candidate joins, the hidden one
+    # stays free.
+    dialog._open_related_picker("characters", "Персонажи")
+    picker = _live_picker(dialog)
+    picker.vm.toggleRow(0)  # «Один» is candidate 0
+    find_item(picker.quick, "relatedPickerSearchField").setProperty("text", "Один")
+    find_item(picker.quick, "relatedPickerList").forceActiveFocus()
+    QApplication.processEvents()
+    QTest.keyClick(picker.quick, Qt.Key.Key_Return)
+    assert not picker.isVisible()
+    assert dialog.vm.characters.get_current_ids() == [entities[0].id]
+    dialog.reject()
+
+
 # ── modal-sheets: no nested event loop on these paths ───────────────────────
 
 

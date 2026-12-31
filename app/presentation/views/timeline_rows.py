@@ -53,14 +53,9 @@ from app.domain.game_calendar import GameCoord, InvalidGameDateError
 from app.presentation.utils.date_utils import (
     era_flag,
     event_start_time,
-    format_event_start,
-    format_game_date,
+    format_event_range,
     split_date_era,
 )
-
-#: Explicit open-end mark shown instead of an end date (spec «Бессрочные
-#: события в списке»): the row never invents a closing date.
-OPEN_END_MARK = "∞"
 
 #: Row kinds of the two-level tree (NRI-0023 task 5.1, spec «Дерево событий»):
 #: a regular event row, and the parent stub a window-excluded parent of a
@@ -159,26 +154,28 @@ def _event_token_key(event: _EventLike) -> str | None:
     return f"color.chart.{color_index}"
 
 
-def _row_caption(event: _EventLike) -> str:
-    """Display-ready row text ``start — end · name`` (open end → ``∞``).
+def row_caption(event: _EventLike) -> tuple[str, str]:
+    """The row's two display fields: the date part and the name (design Д5).
 
-    The start side goes through :func:`format_event_start` with the event's
-    own era flag and time, so a chosen wall-clock time rides the date as the
-    ', HH:MM' tail while an untimed event keeps the plain caption (NRI-0023
-    task 8.1, design Д9 — spec event-time «Время на поверхностях события»);
-    the end side stays a day (``format_game_date``) — only the start carries
-    a time. Both read the live game calendar on every rebuild, so a month
-    rename repaints without any extra wiring, and a BC bound prints the
-    «N г. до н.э.» suffix (add-era-aware-dates, spec «Отображение эры»).
+    The pair replaces the old glued ``start — end · name`` string: the
+    delegate paints the date part and the name as separate texts, so the
+    name can never be elided by the date's truncation and a one-day span
+    prints its date once (spec event-timeline «Однодневное событие печатает
+    дату один раз»). The date part is :func:`format_event_range`'s output —
+    one date for a same-day span, ``start — end`` for a multi-day range,
+    ``start — ∞`` for an open end — and the name rides the event's own
+    ``name`` untouched. A stub carries no date part at all (its caption is
+    the bare parent name; the delegate paints the name alone).
     """
-    end = (
-        OPEN_END_MARK
-        if event.end_date is None
-        else format_game_date(event.end_date, is_bc=_end_bc(event))
-    )
     return (
-        f"{format_event_start(event.start_date, _start_bc(event), event_start_time(event))} "
-        f"— {end} · {event.name}"
+        format_event_range(
+            event.start_date,
+            _start_bc(event),
+            event.end_date,
+            _end_bc(event),
+            event_start_time(event),
+        ),
+        event.name,
     )
 
 
@@ -269,15 +266,18 @@ class Row:
     ``start_bc``/``end_bc`` mirror its era flags (absent/foreign values read as
     «н.э.», like the storage default); ``token_key`` is the duck-typed
     ``"color.chart.N"`` type-dot token (``None`` = untyped mark; a stub never
-    wears one); ``caption`` is the finished display text ``start — end · name``
-    (open end shown as :data:`OPEN_END_MARK`, BC years with the «N г. до н.э.»
-    suffix; a stub's caption is the parent's bare NAME — no dates, spec
-    «Окно фильтрации и пустое состояние»); ``detail`` is the bounded one-line
-    description (:func:`row_detail`, ``""`` = nothing to show, always empty on
-    a stub) the delegate paints under the caption; ``is_now`` marks the ONE row
-    the delegate outlines (NRI-0021 task 5.1, spec «Обводка события,
-    начинающегося „сегодня“») — the rule lives in :func:`build_rows`, stubs
-    never carry it.
+    wears one); ``date_part`` is the row's date text — one date for a
+    same-day span, ``start — end`` for a multi-day range, ``start — ∞`` for
+    an open end (design Д5, spec event-timeline «Однодневное событие печатает
+    дату один раз»; a stub's date part is empty and its caption is the
+    parent's bare NAME — no dates, spec «Окно фильтрации и пустое
+    состояние»); ``name`` is the event's own name, painted by the delegate as
+    a second, non-eliding text next to the date part. ``detail`` is the
+    bounded one-line description (:func:`row_detail`, ``""`` = nothing to
+    show, always empty on a stub) the delegate paints under the caption;
+    ``is_now`` marks the ONE row the delegate outlines (NRI-0021 task 5.1,
+    spec «Обводка события, начинающегося „сегодня“») — the rule lives in
+    :func:`build_rows`, stubs never carry it.
 
     The tree fields (NRI-0023 task 5.1): ``kind`` is :data:`ROW_EVENT` or
     :data:`ROW_STUB`; ``depth`` is the indent level (0 top, 1 under a parent);
@@ -296,7 +296,7 @@ class Row:
     end: GameCoord | None
     name: str
     token_key: str | None
-    caption: str
+    date_part: str
     detail: str = ""
     start_bc: bool = False
     end_bc: bool = False
@@ -348,19 +348,20 @@ def _event_row(
     has_children: bool,
     is_last_sibling: bool = False,
 ) -> Row:
-    """One delivered row for ``event``. An event row is the full caption/detail
-    pair; a stub row (kind ROW_STUB) carries only the parent's NAME as caption
-    — no dates, no type mark, no description line (spec «Окно фильтрации и
-    пустое состояние»: the stub explains who the orphan below belongs to and
-    interacts as little as possible)."""
+    """One delivered row for ``event``. An event row is the date-part/name pair
+    plus the detail; a stub row (kind ROW_STUB) carries an EMPTY date part and
+    the parent's NAME only — no dates, no type mark, no description line (spec
+    «Окно фильтрации и пустое состояние»: the stub explains who the orphan
+    below belongs to and interacts as little as possible)."""
     is_stub = kind == ROW_STUB
+    date_part, name = ("", event.name) if is_stub else row_caption(event)
     return Row(
         event_id=event.id,
         start=event.start_date,
         end=event.end_date,
-        name=event.name,
+        name=name,
         token_key=None if is_stub else _event_token_key(event),
-        caption=event.name if is_stub else _row_caption(event),
+        date_part=date_part,
         detail="" if is_stub else row_detail(event),
         start_bc=_start_bc(event),
         end_bc=_end_bc(event),

@@ -36,6 +36,7 @@ from app.presentation.viewmodels.timeline_viewmodel import TimelineViewModel
 from app.presentation.views import timeline_island
 from app.presentation.views.timeline_date_popup import WINDOW_CHIP_ALL
 from app.presentation.views.timeline_island import ADD_MENU_ITEMS, TimelineWidget
+from tests.presentation.qml_helpers import find_item
 
 ROOT_QML_STUB = """
 import QtQuick
@@ -689,3 +690,63 @@ class TestReleaseDetachesSubscriptions:
         panel.update_events(vm.events)
         panel.set_selected(vm.events[0].id)
         panel.scroll_to_event(vm.events[0].id)
+
+
+# ── 3.1 — the timeline header: the label «Таймлайн» elides first, the window
+# caption elides last; contract ``windowText`` unchanged (change Д4) ──────────
+
+HEADER_WINDOW = (date(1200, 1, 1), date(1200, 3, 9))
+HEADER_WINDOW_TEXT = "01 Январь 1200 — 09 Март 1200"
+
+#: The panel width at which the caption is still whole but the label is being
+#: squeezed — the narrowest working width (date full, word elided).
+HEADER_MIN_WIDTH = 420
+#: A width where the whole two-detail header fits.
+HEADER_DEFAULT_WIDTH = 500
+
+
+def _header_at(qtbot, width: int):
+    """Render the production root at an explicit band width with a window."""
+    vm = _real_vm(SPREAD)
+    vm.window = HEADER_WINDOW
+    panel = TimelineWidget(vm)  # real root, not the stub
+    qtbot.addWidget(panel)
+    panel.resize(width, 300)
+    panel.show()
+    panel.quick.grab()
+    QApplication.processEvents()
+    root = panel.quick.rootObject()
+    title = find_item(panel.quick, "timelineTitle")
+    chip = find_item(panel.quick, "windowChip")
+    return root, title, chip
+
+
+class TestTimelineHeaderElision:
+    def test_label_is_timeline(self, qtbot):
+        _, title, _ = _header_at(qtbot, HEADER_DEFAULT_WIDTH)
+        assert title.property("text") == "Таймлайн"
+
+    def test_window_text_contract_unchanged(self, qtbot):
+        root, _, chip = _header_at(qtbot, HEADER_DEFAULT_WIDTH)
+        assert root.property("windowText") == HEADER_WINDOW_TEXT
+        assert chip.property("text") == HEADER_WINDOW_TEXT
+
+    def test_minimum_width_date_full_word_elided(self, qtbot):
+        """Задача 3.1: на минимальной ширине дата окна видна целиком,
+        усечено слово «Таймлайн», а не дата."""
+        _, title, chip = _header_at(qtbot, HEADER_MIN_WIDTH)
+        assert float(chip.width()) >= float(chip.implicitWidth()) - 1
+        assert float(title.width()) < float(title.implicitWidth())
+
+    def test_default_width_caption_whole(self, qtbot):
+        """Задача 3.1: на дефолтной ширине подпись читается целиком."""
+        _, title, chip = _header_at(qtbot, HEADER_DEFAULT_WIDTH)
+        assert float(title.width()) >= float(title.implicitWidth()) - 1
+        assert float(chip.width()) >= float(chip.implicitWidth()) - 1
+
+    def test_below_working_minimum_label_collapses_first(self, qtbot):
+        """Ниже рабочей ширины метка схлопывается в ноль раньше, чем дата
+        уходит в эллингу — дата остаётся последней 희생ницей (Д4)."""
+        _, title, chip = _header_at(qtbot, 330)
+        assert float(title.width()) == 0
+        assert float(chip.width()) > 0

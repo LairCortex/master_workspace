@@ -74,14 +74,15 @@ class _RowEntry:
     re-derived by QML."""
 
     __slots__ = (
-        "event_id", "caption", "detail", "token_key", "flags",
+        "event_id", "date_part", "name", "detail", "token_key", "flags",
         "kind", "depth", "has_children", "expanded", "is_last_sibling",
     )
 
     def __init__(
         self,
         event_id: int,
-        caption: str,
+        date_part: str,
+        name: str,
         detail: str,
         token_key: str | None,
         flags: dict,
@@ -92,7 +93,8 @@ class _RowEntry:
         is_last_sibling: bool,
     ) -> None:
         self.event_id = event_id
-        self.caption = caption
+        self.date_part = date_part
+        self.name = name
         self.detail = detail
         self.token_key = token_key
         self.flags = flags
@@ -116,7 +118,8 @@ class _RowEntry:
         :meth:`TimelineRowModel._sync_open_state` emits."""
         return (
             self.event_id == other.event_id
-            and self.caption == other.caption
+            and self.date_part == other.date_part
+            and self.name == other.name
             and self.detail == other.detail
             and self.token_key == other.token_key
             and self.flags == other.flags
@@ -143,7 +146,8 @@ def _entry_of(row: Row, expanded: Container[int] = frozenset()) -> _RowEntry:
     inactive by construction, the delegate paints none whatever this says)."""
     return _RowEntry(
         event_id=row.event_id,
-        caption=row.caption,
+        date_part=row.date_part,
+        name=row.name,
         detail=row.detail,
         token_key=row.token_key,
         flags=_flags_of(row),
@@ -178,15 +182,16 @@ class TimelineRowModel(QAbstractListModel):
     """
 
     EVENT_ID_ROLE = Qt.ItemDataRole.UserRole + 1
-    CAPTION_ROLE = Qt.ItemDataRole.UserRole + 2
-    TOKEN_KEY_ROLE = Qt.ItemDataRole.UserRole + 3
-    FLAGS_ROLE = Qt.ItemDataRole.UserRole + 4
-    DETAIL_ROLE = Qt.ItemDataRole.UserRole + 5
-    KIND_ROLE = Qt.ItemDataRole.UserRole + 6
-    DEPTH_ROLE = Qt.ItemDataRole.UserRole + 7
-    HAS_CHILDREN_ROLE = Qt.ItemDataRole.UserRole + 8
-    EXPANDED_ROLE = Qt.ItemDataRole.UserRole + 9
-    IS_LAST_SIBLING_ROLE = Qt.ItemDataRole.UserRole + 10
+    DATE_PART_ROLE = Qt.ItemDataRole.UserRole + 2
+    NAME_ROLE = Qt.ItemDataRole.UserRole + 3
+    TOKEN_KEY_ROLE = Qt.ItemDataRole.UserRole + 4
+    FLAGS_ROLE = Qt.ItemDataRole.UserRole + 5
+    DETAIL_ROLE = Qt.ItemDataRole.UserRole + 6
+    KIND_ROLE = Qt.ItemDataRole.UserRole + 7
+    DEPTH_ROLE = Qt.ItemDataRole.UserRole + 8
+    HAS_CHILDREN_ROLE = Qt.ItemDataRole.UserRole + 9
+    EXPANDED_ROLE = Qt.ItemDataRole.UserRole + 10
+    IS_LAST_SIBLING_ROLE = Qt.ItemDataRole.UserRole + 11
 
     #: The scalars that move while a row STAYS (design Д6 + NRI-0023 Д11):
     #: the open/closed chevron state and the group-closing last-sibling flag.
@@ -341,7 +346,8 @@ class TimelineRowModel(QAbstractListModel):
         entry = self._entries[index]
         return {
             "eventId": entry.event_id,
-            "caption": entry.caption,
+            "datePart": entry.date_part,
+            "name": entry.name,
             "detail": entry.detail,
             "tokenKey": entry.token_key,
             "flags": entry.flags,
@@ -363,8 +369,10 @@ class TimelineRowModel(QAbstractListModel):
         entry = self._entries[index.row()]
         if role == self.EVENT_ID_ROLE:
             return entry.event_id
-        if role == self.CAPTION_ROLE:
-            return entry.caption
+        if role == self.DATE_PART_ROLE:
+            return entry.date_part
+        if role == self.NAME_ROLE:
+            return entry.name
         if role == self.TOKEN_KEY_ROLE:
             return entry.token_key
         if role == self.FLAGS_ROLE:
@@ -386,7 +394,8 @@ class TimelineRowModel(QAbstractListModel):
     def roleNames(self) -> dict:  # Qt API name
         return {
             self.EVENT_ID_ROLE: b"eventId",
-            self.CAPTION_ROLE: b"caption",
+            self.DATE_PART_ROLE: b"datePart",
+            self.NAME_ROLE: b"name",
             self.TOKEN_KEY_ROLE: b"tokenKey",
             self.FLAGS_ROLE: b"flags",
             self.DETAIL_ROLE: b"detail",

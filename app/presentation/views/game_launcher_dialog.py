@@ -51,6 +51,7 @@ from app.presentation.qml.engine import QML_IMPORT_PATH
 from app.presentation.qml.island import IslandDialogMixin
 from app.presentation.theme.runtime import ThemeRuntime
 from app.presentation.theme.qml_palette import QmlPalette as _QmlPalette
+from app.presentation.utils.window_appearance import apply_appearance
 from app.presentation.viewmodels.launcher_viewmodel import LauncherViewModel
 from app.presentation.views.sheet_frame import SheetFrame
 
@@ -259,6 +260,14 @@ class GameLauncherDialog(QDialog):
         # the number lives with the content (LAUNCHER_MIN_SIZE).
         self.setMinimumSize(LAUNCHER_MIN_SIZE)
         self._selected_path: str | None = None
+        # D3 (nri-0029): the native title bar follows the theme at
+        # construction and on every switch; the handle is released in done().
+        self._theme = theme
+        self._appearance_listener = None
+        apply_appearance(self, theme.theme)
+        self._appearance_listener = theme.add_listener(
+            lambda: apply_appearance(self, theme.theme)
+        )
 
         self._content = GameLauncherContent(self, theme=theme)
         layout = QVBoxLayout(self)
@@ -291,6 +300,11 @@ class GameLauncherDialog(QDialog):
         # loop turn deferred (acceptance Q1: every QML-originated accept —
         # «Открыть» click, row double-click, create-and-open — lands while
         # the island's own ``onClicked`` handler is still on the stack).
+        # D3 (nri-0029): release the appearance listener before the frame goes
+        # down, same as the content's theme listener.
+        if self._theme is not None:
+            self._theme.remove_listener(self._appearance_listener)
+            self._appearance_listener = None
         QTimer.singleShot(0, self._content, self._content.release_island)
         super().done(result)
 

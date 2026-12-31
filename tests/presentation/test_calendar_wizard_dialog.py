@@ -310,10 +310,13 @@ class TestStepNavigation:
         pages: list = []
         grid.page_changed.connect(lambda y, m: pages.append((y, m)))
         grid._next_btn.click()
-        assert pages == [(today.year, today.month % 12 + 1)]
+        # December rolls the year too — the naive `month % 12 + 1` keeps the
+        # old year and the pin failed every December.
+        expected_next = (today.year + (1 if today.month == 12 else 0), today.month % 12 + 1)
+        assert pages == [expected_next]
         # …and a repaint of another form state never yanks the page back
         dlg._custom_radio.click()
-        assert grid_page(grid) == (today.year, today.month % 12 + 1)
+        assert grid_page(grid) == expected_next
 
     async def test_preview_falls_back_to_year_one_when_today_does_not_fit(
         self, async_session, qtbot
@@ -1380,11 +1383,17 @@ class TestSheetWidthIsCappedByTheContent:
             + chrome
             + extent
         )
-        # The grid no longer inflates across the freed screen: seated on a
-        # content-width column, it carries at most the step's ceiling slack.
+        # The grid is seated on its content-width column and takes the
+        # leftover the frozen step column does not use (Д7: «излишек —
+        # предпросмотру»), so it legitimately sits wider than its own
+        # sizeHint; the guard is that it stays inside its own column and
+        # does not shrink below its natural width.  The horizontal scrollbar
+        # must stay silent (asserted below).
         dlg.show()
         QApplication.processEvents()
-        assert dlg._preview.width() <= dlg._preview.sizeHint().width() + WIDTH_STEP
+        column = dlg.width() - dlg._step_column.maximumWidth() - chrome
+        assert dlg._preview.width() <= column
+        assert dlg._preview.width() >= dlg._preview.sizeHint().width()
         # and the compact block still shows its whole body — no scroll needed.
         assert dlg._body_scroll.verticalScrollBar().maximum() == 0
         assert dlg._body_scroll.horizontalScrollBar().maximum() == 0

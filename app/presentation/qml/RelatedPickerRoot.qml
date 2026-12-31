@@ -58,9 +58,30 @@ Rectangle {
         anchors.margins: Tokens.px(root.islandTokens, "space.md", 16)
         spacing: Tokens.px(root.islandTokens, "space.sm", 8)
 
+        // NRI-0029 (design Д1): the live filter over the candidates. The VM
+        // owns the knowledge (it stamps every row's `visible`), the field
+        // only hands the text over. Д2: Return belongs to the field — the
+        // scene accepts the key, so the facade's PR-029 default-key bridge
+        // never sees it and the sheet stays open with the filter; Escape is
+        // NOT touched here and climbs to the dialog's cancel as before.
+        ThemeField {
+            id: pickerSearchField
+            objectName: "relatedPickerSearchField"
+            Layout.fillWidth: true
+            placeholderText: "Поиск"
+            // Usage-site name, the search bar's pattern (the typed value
+            // rides the штатный value slot of the stock text control).
+            Accessible.name: "Поиск"
+            onTextChanged: relatedPickerVm.filterText = text
+            Keys.onReturnPressed: function (event) { event.accepted = true }
+            Keys.onEnterPressed: function (event) { event.accepted = true }
+        }
+
         // The migrated multi-selection list: the unlinked candidates, every
         // row a library RowItem — ListItem role and Press inside the
-        // component, the entity name the usage site's (design D4).
+        // component, the entity name the usage site's (design D4). Filtered
+        // rows collapse (height 0 + invisible) instead of leaving gaps; the
+        // selection keeps the FULL-list indexes either way (Д1).
         Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -86,7 +107,8 @@ Rectangle {
                     required property var modelData
                     objectName: "relatedPickerRow"
                     width: relatedPickerList.width
-                    height: implicitHeight
+                    height: modelData.visible ? implicitHeight : 0
+                    visible: modelData.visible
                     text: modelData.label
                     selected: relatedPickerVm.selectedIndex.includes(index)
                     accessibleDescription: "Выбирает сущность"
@@ -96,6 +118,21 @@ Rectangle {
                         root.okRequested()
                     }
                 }
+            }
+
+            // The штатная empty-result hint (the search bar's noMatch
+            // wording), shown only while a filter matches nobody.
+            HintText {
+                id: pickerNoMatch
+                objectName: "relatedPickerNoMatch"
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.top: parent.top
+                anchors.topMargin: Tokens.px(root.islandTokens, "space.sm", 8)
+                visible: relatedPickerVm.filterText.length > 0
+                    && !relatedPickerVm.rows.some(function (row) {
+                        return row.visible
+                    })
+                text: "Ничего не найдено"
             }
         }
 

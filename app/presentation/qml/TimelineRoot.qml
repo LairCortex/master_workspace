@@ -150,13 +150,22 @@ Rectangle {
             implicitHeight: PanelHeader.band()
             Layout.preferredHeight: implicitHeight
 
+            // Two text details sit in this band: the fixed label «Таймлайн» and the
+            // window caption the facade writes as ``windowText`` (the chip to
+            // the right). The label is the first thing that gives: its width
+            // is only what is left of the fixed actions and the chip, so it
+            // elides (or collapses) while the caption keeps its own implicit
+            // width and is the last thing to elide (design Д4). The chip's
+            // binding below never reserves room for this label on purpose.
             TitleText {
                 objectName: "timelineTitle"
-                text: "Таймлайн событий"
+                text: "Таймлайн"
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
                 // Stretches into the free space, shrinks (elides) first —
                 // now behind the «Сейчас» button too (NRI-0021 task 5.2).
+                // The chip's right-anchored width already subtracted its own
+                // share, so this title can never push the caption narrower.
                 width: Math.max(0, Math.min(implicitWidth,
                                             nowButton.x - headerSpacing))
             }
@@ -199,6 +208,12 @@ Rectangle {
                 // The dropdown caret is the library glyph, not caption text
                 // (live fix 2026-09-30 A1): the chip's trailing chip icon.
                 trailingIconName: "chevron-down"
+                // The caption keeps its implicit width whenever the band can carry it:
+                // the chip is right-anchored with the whole space left of the
+                // «+» button, so the title above collapses to zero before this
+                // chip ever shrinks — the caption is the last thing to elide
+                // (design Д4). The floor only keeps the chip tappable inside
+                // the sub-working band, where the title is already gone.
                 readonly property real minSideFloor: 46
                 // Implicit width; the floor keeps it tappable when the row
                 // squeezes, the contentItem eliding at that point. The

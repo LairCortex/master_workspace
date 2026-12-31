@@ -23,7 +23,7 @@ from app.presentation.theme.rating import rating_to_color
 from app.presentation.utils.date_utils import (
     era_flag,
     event_start_time,
-    format_event_start,
+    format_event_range,
     format_game_date,
     iso_or_coord,
     split_date_era,
@@ -505,19 +505,15 @@ class WorldSnapshotViewModel(QObject):
 
     def _event_row(self, event: Any, depth: int = 0) -> dict[str, Any]:
         # NRI-0023 task 8.1 (design Д9, spec world-snapshot «Дата начала в
-        # строке события SHALL печататься с временем»): the start rides the
-        # single surface helper — a chosen time gains its «, HH:MM» tail, an
-        # untimed event prints word-for-word the caption it always had; the
-        # end stays a plain day (only the start carries a time).
-        start = format_event_start(
+        # строке события SHALL печататься с временем»): the date rides the
+        # single surface helper — a chosen time gains its «, HH:MM» tail; NRI-0029
+        # task 4.1 (design Д5) makes a one-day span print its date once.
+        start = format_event_range(
             getattr(event, "start_date", None),
             era_flag(getattr(event, "start_bc", False)),
-            event_start_time(event),
-        )
-        end = format_game_date(
             getattr(event, "end_date", None),
-            "∞",
-            is_bc=era_flag(getattr(event, "end_bc", False)),
+            era_flag(getattr(event, "end_bc", False)),
+            event_start_time(event),
         )
         name = str(getattr(event, "name", event))
         # The tree's horizontal indent (task 8.3, spec «Подсобытие отступом
@@ -530,7 +526,7 @@ class WorldSnapshotViewModel(QObject):
             "type": "event",
             "id": int(event.id),
             "name": name,
-            "displayText": f"{indent}{start} — {end}  |  {name}",
+            "displayText": f"{indent}{start}  |  {name}",
             "ratingHex": _TRANSPARENT,
             "fontBold": False,
             "tooltipHtml": "",

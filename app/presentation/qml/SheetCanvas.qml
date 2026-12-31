@@ -126,6 +126,13 @@ Rectangle {
 
     property real zoom: 1.0
 
+    // Д6 (NRI-0029 task 7.1): the usage site reserves the footer's height
+    // as a bottom scroll inset. 0 leaves the scroll range untouched (the
+    // fill island passes none); the design root passes the footer row's
+    // height so the tape's bottom — and the last page's bottom row — stops
+    // above the footer buttons instead of flush against the viewport edge.
+    property real footerReserve: 0.0
+
     // ── live VM surface (bindings on the pre-existing notify signals) ──────
     // All reads go through ``vmGuard``: the declared ``vm`` is null for the
     // single turn between object creation and the facade's injection, and a
@@ -819,7 +826,10 @@ Rectangle {
         onWidthChanged: canvas.updateVisiblePage()
 
         contentWidth: contentTape.width * canvas.zoom
-        contentHeight: contentTape.height * canvas.zoom
+        // Д6 (NRI-0029 task 7.1): the reserve rides the content height, so
+        // every clamp (wheel, scrollToPage, zoomAt, the Flickable range)
+        // shares it — the last row never lands under the footer.
+        contentHeight: contentTape.height * canvas.zoom + canvas.footerReserve
 
         Item {
             id: contentTape

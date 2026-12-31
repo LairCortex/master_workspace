@@ -26,7 +26,7 @@ from types import SimpleNamespace
 from PySide6.QtGui import QAccessible
 
 from app.presentation.views.event_dialog import EventDialog
-from tests.presentation.qml_helpers import click_item, island_rows
+from tests.presentation.qml_helpers import click_item, find_item, island_rows
 
 
 def _open_picker(qtbot, *names: str):
@@ -115,3 +115,81 @@ def test_single_click_toggles_selection_like_multiselection(qtbot):
     click_item(picker.quick, rows[0])
     assert picker.vm.selectedIndex == [1]
     assert picker.isVisible()
+
+
+# ── NRI-0029: the search field over the candidate list ───────────────────────
+
+
+def _search_field(picker):
+    return find_item(picker.quick, "relatedPickerSearchField")
+
+
+def _row_visibility(picker) -> list[bool]:
+    """RowItem delegates top-to-bottom with their ``visible`` flag."""
+    return [row.property("visible") for row in island_rows(picker.quick, "relatedPickerRow")]
+
+
+def _visible_rows(picker):
+    """The delegates the filter leaves on screen."""
+    return [row for row in island_rows(picker.quick, "relatedPickerRow") if row.property("visible")]
+
+
+def _filter(picker, text: str) -> None:
+    """Type through the field's own channel (its ``onTextChanged`` is the
+    only writer of the VM's filterText)."""
+    _search_field(picker).setProperty("text", text)
+
+
+def test_search_field_is_an_accessible_named_search_input(qtbot):
+    """Task 1.2: the field sits in the tree, named «Поиск» (usage-site name,
+    the search bar's pattern). The typed value rides the stock text
+    control's own value slot."""
+    _dialog, picker = _open_picker(qtbot, "Алиса", "Борис")
+    field = _search_field(picker)
+    iface = QAccessible.queryAccessibleInterface(field)
+    assert iface is not None
+    assert iface.text(QAccessible.Name) == "Поиск"
+
+    field.setProperty("text", "али")
+    assert iface.text(QAccessible.Value) == "али"
+
+
+def test_filtered_rows_hide_their_delegates_and_the_choice_stays_whole(qtbot):
+    """Task 1.2 in the tree: rows the filter leaves out are hidden items, not
+    removed rows — and a tick set before the filter still commits through ОК."""
+    dialog, picker = _open_picker(qtbot, "Гильдия воров", "Гильдия лютниста", "Лавка свечника")
+    assert _row_visibility(picker) == [True, True, True]
+
+    picker.vm.toggleRow(2)  # «Лавка свечника» ticked while everybody shows
+    _filter(picker, "гильд")
+    assert _row_visibility(picker) == [True, True, False]
+
+    click_item(picker.quick, _visible_rows(picker)[0])  # tick the first guild
+    assert picker.vm.selectedIndex == [0, 2]
+
+    click_item(picker.quick, find_item(picker.quick, "okButton"))
+    assert not picker.isVisible()
+    # Commit order stays the candidates' own, the hidden tick included (Д1).
+    assert dialog.vm.characters.get_current_ids() == [1, 3]
+
+
+def test_a_needle_matching_nobody_shows_the_honest_empty_hint(qtbot):
+    """Spec «Нет совпадений — честная пустота» on screen: the штатная
+    «Ничего не найдено» hint appears, no row shows, and the accumulated
+    selection is untouched."""
+    _dialog, picker = _open_picker(qtbot, "Алиса", "Борис")
+    picker.vm.toggleRow(0)
+
+    hint = find_item(picker.quick, "relatedPickerNoMatch")
+    assert hint.property("visible") is False  # no filter — no hint
+
+    _filter(picker, "дракон")
+    assert hint.property("visible") is True
+    assert hint.property("text") == "Ничего не найдено"
+    assert _row_visibility(picker) == [False, False]
+    assert picker.vm.selectedIndex == [0]  # the choice is nobody's business
+
+    _filter(picker, "али")  # spec «Сброс…»: a matching text returns the rows
+    assert hint.property("visible") is False
+    assert _row_visibility(picker) == [True, False]
+    assert picker.vm.selectedIndex == [0]

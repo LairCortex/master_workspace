@@ -248,6 +248,12 @@ Rectangle {
             text: worldSnapshotVm.statsText
             visible: text !== ""
             Layout.fillWidth: true
+            // Д6 (nri-0029 task 5.1): counters wrap at their separators
+            // instead of being elided at the sheet's edge — every counter
+            // token stays readable on its own line, nothing is cut off by
+            // the right edge. The " | " separator already lives in statsText.
+            wrapMode: Text.Wrap
+            elide: Text.ElideNone
         }
     }
 }

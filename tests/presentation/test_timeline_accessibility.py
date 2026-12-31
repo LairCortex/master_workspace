@@ -122,8 +122,8 @@ def test_row_is_list_item_named_by_caption_with_open_description(qtbot):
     assert iface.role() == QAccessible.Role.ListItem
     # Name follows the delivered caption (the model pre-formats it; the row
     # never re-derives — the delegate contract).
-    assert iface.text(QAccessible.Name) == rows[0].property("caption")
-    assert rows[0].property("caption") == "01 Январь 1200 — 01 Январь 1200 · Старт"
+    assert iface.text(QAccessible.Name) == rows[0].property("fullText")
+    assert rows[0].property("fullText") == "01 Январь 1200 · Старт"
     assert iface.text(QAccessible.Description) == "Открывает событие"
 
 
@@ -157,6 +157,47 @@ def test_add_button_is_named_add_event(qtbot):
 
     iface = accessible_of(add_button)
     assert iface.text(QAccessible.Name) == "Добавить событие"
+
+
+def test_narrow_row_keeps_the_name_whole_elides_the_date(qtbot):
+    """NRI-0029 task 4.2 (design Д5): on a narrow column the DATE part
+    elides Middle and the NAME stays whole — the truncation eats the date,
+    never the event name — while fullText keeps the full caption for the
+    accessible name and the tooltip."""
+    panel = _island(qtbot, [
+        _evt(1, date(1200, 1, 1), date(1200, 1, 20),
+             name="Событие с очень длинным именем, которое не элдится"),
+    ])
+    wide = _island(qtbot, [
+        _evt(1, date(1200, 1, 1), date(1200, 1, 20),
+             name="Событие с очень длинным именем, которое не элдится"),
+    ])
+    wide.resize(900, 220)
+    panel.resize(400, 220)
+    QApplication.processEvents()
+
+    date_part = "01 Январь 1200 — 20 Январь 1200"
+    name = "Событие с очень длинным именем, которое не элдится"
+
+    wide_rows = island_rows(wide.quick, "eventRow")
+    wide_text = _named_in(wide_rows[0], "rowText")
+    wide_name = _named_in(wide_rows[0], "rowName")
+
+    rows = island_rows(panel.quick, "eventRow")
+    assert len(rows) == 1
+    row = rows[0]
+    assert row.property("fullText") == f"{date_part} · {name}"
+
+    row_text = _named_in(row, "rowText")
+    row_name = _named_in(row, "rowName")
+
+    # the name is never elided: it paints whole on the narrow column too
+    assert row_name.property("text") == name
+    assert row_name.property("paintedWidth") == wide_name.property("paintedWidth")
+    assert row_name.property("paintedWidth") > 0
+    # the date surrenders to the Middle ellipsis while the name stays
+    qtbot.waitUntil(lambda: row_text.property("paintedWidth") < wide_text.property("paintedWidth"),
+                    timeout=5000)
 
 
 # ── the tree: chevron and parent stub (NRI-0023 task 5.3) ─────────────────────
@@ -243,7 +284,7 @@ def test_chevron_press_opens_the_children_never_the_row_itself(qtbot):
     kid = _row_by_id(rows, 2)
     parent = _row_by_id(rows, 1)
     child_text = _named_in(kid, "rowText")
-    assert child_text.property("text") == "02 Январь 1200 — ∞ · Разведка"
+    assert kid.property("fullText") == "02 Январь 1200 — ∞ · Разведка"
     assert child_text.x() == kid.property("textIndent") + kid.property(
         "childIndent")
     assert child_text.x() > parent_x  # spec «с горизонтальным отступом»
@@ -287,7 +328,7 @@ def test_stub_row_explains_its_orphans_and_interacts_as_little_as_possible(qtbot
     kids = island_rows(panel.quick, "eventRow")
     assert len(stubs) == 1 and len(kids) == 1
     stub = stubs[0]
-    assert stub.property("caption") == "Поход"  # the bare name — no dates
+    assert stub.property("fullText") == "Поход"  # the bare name — no dates
 
     iface = accessible_of(stub)
     assert iface.role() == QAccessible.Role.ListItem

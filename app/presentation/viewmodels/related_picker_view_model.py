@@ -14,6 +14,13 @@ row additionally selects it (a tree press arrives without a prior click), the
 commit itself stays facade-side: it walks the candidates in order and adds
 exactly the ones whose id the selection carries — the retired dialog's
 apply_selection loop, one knowledge kept where the choice is committed.
+
+NRI-0029 (design Д1): the sheet's search field drives ``filterText``; every
+row carries a ``visible`` flag (name substring, case-insensitive) and the
+filter re-announces through ``rowsChanged``. Filtering is presentation only —
+``selectedIndex``, the toggles and ``selected_entities`` keep reading the
+FULL ``rows``, so a candidate ticked before the filter hid it still reaches
+the commit for free (the indexes never move).
 """
 from __future__ import annotations
 
@@ -32,6 +39,7 @@ class RelatedPickerViewModel(QObject):
         super().__init__(parent)
         self._rows: list[dict[str, Any]] = []
         self._selected: set[int] = set()
+        self._filter_text = ""
 
     # ---- QML surface ----
 
@@ -39,6 +47,21 @@ class RelatedPickerViewModel(QObject):
         return self._rows
 
     rows = Property("QVariant", _get_rows, notify=rowsChanged)
+
+    def _get_filter_text(self) -> str:
+        return self._filter_text
+
+    def _set_filter_text(self, text: str) -> None:
+        if text == self._filter_text:
+            return
+        self._filter_text = text
+        self._apply_filter()
+        # Д1: the filter is a row-visibility change, not a second channel —
+        # one rowsChanged re-announces both the rows and the filter text
+        # (filterText's notify IS this signal).
+        self.rowsChanged.emit()
+
+    filterText = Property(str, _get_filter_text, _set_filter_text, notify=rowsChanged)
 
     def _get_selected_index(self) -> list[int]:
         return sorted(self._selected)
@@ -75,11 +98,21 @@ class RelatedPickerViewModel(QObject):
             {
                 "id": getattr(entity, "id", None),
                 "label": getattr(entity, "name", str(entity)),
+                "visible": True,
             }
             for entity in entities
         ]
         self._selected = set()
+        self._apply_filter()
         self.rowsChanged.emit()
+
+    def _apply_filter(self) -> None:
+        """Stamp every row with its own visibility against ``filterText``:
+        the needle as a lower-cased name substring, the empty needle showing
+        everybody (design Д1 — the QML side only reads the finished flag)."""
+        needle = self._filter_text.lower()
+        for row in self._rows:
+            row["visible"] = needle in str(row["label"]).lower()
 
     def selected_entities(self, candidates: list[Any]) -> list[Any]:
         """The chosen entities in candidate order (the retired picker's

@@ -906,3 +906,43 @@ def test_dead_listener_failure_is_reported_without_formatting_the_callback(
     records = [r for r in caplog.records if "не дошло до подписчика" in r.getMessage()]
     assert len(records) == 1  # one record, formatted — no logging-error cascade
     assert "Deadish.cb" in records[0].getMessage()
+
+
+# ── NRI-0030 Д8: strong records for plain callables, WeakMethod for owners ──
+
+def test_lambda_listener_lives_until_removed_by_handle(runtime):
+    """A lambda survives the switch even when the caller kept no own
+    reference (the record holds it strongly) and goes silent after
+    remove_listener retires the record."""
+    hits: list[int] = []
+    handle = runtime.add_listener(lambda: hits.append(1))
+    assert runtime.set_theme("light") is True
+    assert hits == [1]
+    runtime.remove_listener(handle)
+    assert runtime.set_theme("dark") is True
+    assert hits == [1]
+
+
+def test_bound_method_of_a_dead_window_is_dropped_and_does_not_hold_it(runtime):
+    """A bound method rides a WeakMethod: the live owner is called, a dead
+    one is silently dropped — and the runtime never keeps the window."""
+    import gc
+    import weakref
+
+    class Window:
+        def __init__(self):
+            self.hits: list[int] = []
+
+        def on_theme(self):
+            self.hits.append(1)
+
+    window = Window()
+    seen = weakref.ref(window)
+    runtime.add_listener(window.on_theme)
+    assert runtime.set_theme("light") is True
+    assert window.hits == [1]
+    del window
+    gc.collect()
+    assert seen() is None  # the subscription did not keep the window alive
+    assert runtime.set_theme("dark") is True  # silent: no call into the dead
+    assert runtime.subscribers == ()

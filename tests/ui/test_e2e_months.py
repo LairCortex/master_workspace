@@ -28,7 +28,7 @@ CUSTOM_MAY = "Медвежарь"
 
 def _row_captions(canvas) -> list[str]:
     """Game-formatted captions of every flat row the VM currently models."""
-    return [row.caption for row in canvas.rows]
+    return [timeline_probe.row_text(row) for row in canvas.rows]
 
 
 async def test_migrated_month_names_display_on_timeline(app, wait_for):

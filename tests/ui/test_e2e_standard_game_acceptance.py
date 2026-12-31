@@ -86,11 +86,11 @@ async def test_standard_game_behaves_and_captions_as_before_c3a(
     # эры в строке»/flat list acceptance formats, here: the AD preset). ──
     tape = timeline_probe.tape(window)
     winter_id = helpers.find_event_id(window, "Долгая зима")
-    assert tape.rows[tape.index_for_event(winter_id)].caption == (
+    assert timeline_probe.row_text(tape.rows[tape.index_for_event(winter_id)]) == (
         "03 Март 1200 — 10 Март 1200 · Долгая зима"
     )
     open_id = helpers.find_event_id(window, "Открытая граница")
-    assert tape.rows[tape.index_for_event(open_id)].caption == (
+    assert timeline_probe.row_text(tape.rows[tape.index_for_event(open_id)]) == (
         "01 Июнь 1200 — ∞ · Открытая граница"
     )
 
@@ -127,7 +127,7 @@ async def test_standard_game_behaves_and_captions_as_before_c3a(
     )
     assert row[4:] == (None, None)
     tape = timeline_probe.tape(window)
-    assert tape.rows[tape.index_for_event(winter_id)].caption == (
+    assert timeline_probe.row_text(tape.rows[tape.index_for_event(winter_id)]) == (
         "03 Март 1200 — 20 Март 1200 · Долгая зима"
     )
 

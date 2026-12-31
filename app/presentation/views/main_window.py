@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import logging.handlers
+import os
 
 from PySide6.QtCore import QEvent, Signal
 from PySide6.QtGui import QAction
@@ -13,6 +14,7 @@ from PySide6.QtWidgets import (
 from app import __version__
 from app.infrastructure.paths import NRI_MANAGER_DIR
 from app.presentation.theme.catalog import attach_theme, set_role
+from app.presentation.utils.window_appearance import apply_appearance
 from app.presentation.views.detail_panel import DetailPanel
 from app.presentation.views.entity_preview import EntityPreviewWidget
 from app.presentation.views.search_bar import SearchBar
@@ -216,6 +218,9 @@ class MainWindow(QMainWindow):
         # D1 (NRI-0016): the runtime listener's handle, dropped in closeEvent
         # — a closed window must unsubscribe explicitly, not via the collector.
         self._theme_listener = None
+        # D3 (nri-0029): the native title-bar appearance listener's handle,
+        # released explicitly on teardown like the theme-action listener.
+        self._appearance_listener = None
         # PR-012: whether this window's content-input gate currently rides the
         # application queue. One install per rising stack, one removal per its
         # fall — the flag keeps a stray double ``True``/``False`` from
@@ -318,6 +323,13 @@ class MainWindow(QMainWindow):
             # objectNames stayed as test identifiers only).
             attach_theme(self.centralWidget(), self._theme)
             attach_theme(self.menuBar(), self._theme)
+            # D3 (nri-0029): the native title bar follows the theme at
+            # construction and on every switch; the handle is released in
+            # shutdown() like the theme-action listener.
+            apply_appearance(self, self._theme.theme)
+            self._appearance_listener = self._theme.add_listener(
+                lambda: apply_appearance(self, self._theme.theme)
+            )
             # The check item mirrors the current theme even when some other
             # window switched it (e.g. the launcher on top of this window).
             self._theme_listener = self._theme.add_listener(self._sync_theme_action)
@@ -408,7 +420,9 @@ class MainWindow(QMainWindow):
         """
         if self._theme is not None:
             self._theme.remove_listener(self._theme_listener)
+            self._theme.remove_listener(self._appearance_listener)
         self._theme_listener = None
+        self._appearance_listener = None
         for island in (
             self.search_bar,
             self.timeline_widget,

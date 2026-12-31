@@ -70,6 +70,11 @@ def _span(id_, name, start, end, description=None):
 
 # ── TimelineViewModel ────────────────────────────────────────────────────
 
+def _row_text(row) -> str:
+    """The ladder row's full caption: date part, name, or the bare name."""
+    return f"{row.date_part} · {row.name}" if row.date_part else row.name
+
+
 class TestTimelineViewModel:
     @staticmethod
     def _w2_events():
@@ -258,7 +263,7 @@ class TestTimelineViewModel:
         vm.window = (date(1200, 8, 10), date(1200, 8, 20))
 
         assert [e.id for e in vm.events] == [1]
-        assert [r.caption for r in vm.rows] == ["01 Январь 1200 — ∞ · Осада"]
+        assert [_row_text(r) for r in vm.rows] == ["01 Январь 1200 — ∞ · Осада"]
 
     @pytest.mark.asyncio
     async def test_empty_window_prunes_selection_without_placeholders(self):
@@ -412,7 +417,7 @@ class TestTimelineViewModel:
         assert vm.window == ((date(500, 1, 1), True), (date(100, 12, 31), False))
         assert [e.id for e in vm.events] == [1, 2]
         assert [r.event_id for r in vm.rows] == [1, 2]
-        assert vm.rows[0].caption.startswith("01 Январь 400 г. до н.э.")
+        assert _row_text(vm.rows[0]).startswith("01 Январь 400 г. до н.э.")
 
     @pytest.mark.asyncio
     async def test_era_flip_alone_rebuilds_rows(self):
@@ -422,14 +427,14 @@ class TestTimelineViewModel:
         service, vm = self._vm_with(event)
         await vm.load_events()
         rows_before = vm.rows
-        assert rows_before[0].caption == "01 Январь 1 — ∞ · Храм"
+        assert _row_text(rows_before[0]) == "01 Январь 1 — ∞ · Храм"
 
         event.start_bc = True  # the same numbers, another era
         await vm.load_events()
 
         assert vm.rows is not rows_before
         assert rows_before[0].start == vm.rows[0].start  # the date did not move
-        assert vm.rows[0].caption == "01 Январь 1 г. до н.э. — ∞ · Храм"
+        assert _row_text(vm.rows[0]) == "01 Январь 1 г. до н.э. — ∞ · Храм"
 
     @pytest.mark.asyncio
     async def test_description_edit_rebuilds_rows(self):
@@ -458,7 +463,7 @@ class TestTimelineViewModel:
         service, vm = self._vm_with(event)
         await vm.load_events()
         rows_before = vm.rows
-        assert rows_before[0].caption == "05 Январь 1200 — ∞ · Совет"
+        assert _row_text(rows_before[0]) == "05 Январь 1200 — ∞ · Совет"
 
         await vm.load_events()  # same sample, same calendar object
         assert vm.rows is rows_before  # memo intact: no re-model
@@ -467,7 +472,7 @@ class TestTimelineViewModel:
         await vm.load_events()  # a different calendar object → re-model
 
         assert vm.rows is not rows_before
-        assert vm.rows[0].caption == "05 Январь-1 1200 — ∞ · Совет"
+        assert _row_text(vm.rows[0]) == "05 Январь-1 1200 — ∞ · Совет"
         rows_moved = vm.rows
 
         await vm.load_events()  # the same object again → memo swallows it

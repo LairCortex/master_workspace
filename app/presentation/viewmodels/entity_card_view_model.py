@@ -31,8 +31,7 @@ from app.presentation.utils.date_utils import (
     era_flag,
     event_start_time,
     format_age_words,
-    format_event_start,
-    format_game_date,
+    format_event_range,
 )
 from app.presentation.utils.image_utils import load_entity_preview, resolve_preview_path
 from app.presentation.utils.mention_html import build_mention_html
@@ -180,19 +179,18 @@ class EntityCardViewModel:
         start_bc = era_flag(getattr(entity, "start_bc", False))
         end_bc = era_flag(getattr(entity, "end_bc", False))
         # NRI-0023 task 8.1 (design Д9, spec event-time «Время на поверхностях
-        # события»): the start side rides the single surface helper with the
-        # duck-typed time reader — an event shown here prints its «, HH:MM»
-        # tail, every time-less entity keeps the caption bit-for-bit.  The end
-        # stays a day (only the start carries a time).
-        start = format_event_start(
+        # события»): the date text rides the shared range helper — the start
+        # carries the chosen «, HH:MM» tail, a one-day span prints its date
+        # once, an open end the explicit ∞ (NRI-0029 task 4.1, design Д5).
+        start = format_event_range(
             getattr(entity, "start_date", None),
-            start_bc,
+            era_flag(getattr(entity, "start_bc", False)),
+            getattr(entity, "end_date", None),
+            era_flag(getattr(entity, "end_bc", False)),
             event_start_time(entity),
+            open_label=INFINITE_LABEL,
         )
-        end = format_game_date(
-            getattr(entity, "end_date", None), INFINITE_LABEL, is_bc=end_bc
-        )
-        self.date_text = f"{start} — {end}"
+        self.date_text = start
         self._start_bc = start_bc
         self._end_bc = end_bc
         self.age_text = self._age_line()

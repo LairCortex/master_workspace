@@ -1187,7 +1187,11 @@ class TestGameSwitchSheet:
         s.show()
         before = len(runtime.subscribers)
         s.reject()
-        assert len(runtime.subscribers) == before - 1  # the content unsubscribed
+        # NRI-0030 Д8: the close drops both explicit subscriptions — the
+        # content's (via the ``finished`` handle) and SheetFrame's appearance
+        # lambda, which now lives until removed instead of being collected
+        # before the test could ever see it.
+        assert len(runtime.subscribers) == before - 2
         qtbot.waitUntil(lambda: not shiboken6.isValid(s.content._root))
         # The island release is the deferred one (never inside a QML handler).
         assert s.content.quick.source().isEmpty()

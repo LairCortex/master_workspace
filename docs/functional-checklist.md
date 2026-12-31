@@ -53,6 +53,8 @@
 - фильтр «С / По»
 - сброс фильтра «✕»
 - фильтр сохраняется после перезагрузки (per-game)
+- шапка шкалы: метка «Таймлайн» и подпись окна («Таймлайн с …») — две детали в якорной раскладке; при тесноте многоточие съедает метку, дата элдится последней; на минимальной ширине дата окна читается целиком, на дефолтной подпись целиком — `tests/presentation/test_timeline_island.py` (`test_minimum_width_date_full_word_elided`, `test_default_width_caption_whole`)
+- строка события: однодневный диапазон печатает дату один раз (`∞` — как прежний маркер открытого конца); имя не элдится, дата элдится; тултип полный; формат общий с лестницей/поиском/снимком/карточкой (`date_utils.format_event_start`/`format_event_range`) — `tests/presentation/test_timeline_rows.py`, `test_timeline_row_model.py`, `test_timeline_now_surfaces.py`, `test_coord_presentation.py`
 
 ## 4. Событие (создание/редактирование)
 > Статус финального прогона (2026-08-22): ✅ авто — `tests/presentation/test_dialogs.py` EventDialog (валидация, даты, бессрочно), `tests/application/test_event_service.py` (создание/обновление со связями: привязать/создать/отвязать), `tests/test_integration.py` (полный цикл).
@@ -63,6 +65,7 @@
 - связи: привязать существующих сущностей
 - связи: создать новую связанную сущность (в самом попапе создания кнопки «Создать нового» нет — только привязать/отвязать, глубина = 1)
 - связи: отвязать лишние
+- **Поиск в подборе «Выберите <тип>» (fix 1)**: живой фильтр строк-кандидатов по подстроке имени (регистронезависимо), пустой результат — штатная подсказка, сброс возвращает всех; отмеченные фильтром кандидаты доезжают до ОК, индексы/порядок/множественный выбор не меняются, Enter в поле поиска не подтверждает лист (вне поля — ОК, Escape — отмена) — `tests/presentation/test_related_picker_view_model.py`, `test_related_picker_accessibility.py`, `test_viewer_and_picker_sheets.py`
 - предыстория сохраняется
 - характеристики сохраняются
 
@@ -82,6 +85,7 @@
 - M2M-вкладки: привязать существующих
 - M2M-вкладки: создать новую связанную (попап-карточка глубины 1 — без кнопки «Создать нового», только привязать/отвязать)
 - M2M-вкладки: отвязать лишние
+- M2M-вкладки: подбор «Выберите <тип>» ищет по имени (фикс 1 — та же строка подбора, что в §4)
 
 ## 6. @Mention
 > Статус финального прогона (2026-08-22): ✅ авто — `tests/presentation/test_mention_text_edit.py` (popup от 2 символов, навигация, Enter/клик, кликабельная ссылка, маркеры в старых текстах, roundtrip HTML).
@@ -102,6 +106,7 @@
 - тултипы
 - двойной клик → карточка
 - статистика внизу
+- строка статистики переносится по границам счётчиков (` | `) и целиком читается в листе любой штатной ширины — ни один счётчик не обрезан по краю; оффскрин-пин на дефолтной ширине листа — `tests/presentation/test_world_snapshot_island.py::test_stats_wrap_at_counter_separators_at_default_sheet_width`
 
 ## 8. Календарь игры
 > Статус финального прогона (2026-09-21, закрытие карты C0–C6): ✅ авто — `tests/domain/test_game_calendar.py` (ядро), `tests/presentation/test_calendar_wizard_viewmodel.py` + `test_calendar_wizard_dialog.py` (экраны и flow мастера), `tests/presentation/test_calendar_grid.py` (сетка дней: плашки вставных дней, эра, имена недели), `tests/presentation/test_theme_date_popup.py` (попапы дат: клик по плашке и чекбокс эры), `tests/ui/test_e2e_calendar_wizard_entry.py` (точки входа и первый запуск), `tests/ui/test_e2e_first_run_wizard.py` (старт-контур nri-0015 W3: окно → мастер поверх → отмена возвращает в окно, без вложенного цикла), `tests/ui/test_e2e_custom_calendar_acceptance.py` (обе приёмочные сцены реальными кликами, см. ниже), `tests/test_calendar_seed_migration.py` (посев новой игры), подписание имён — `tests/presentation/test_custom_months.py`, failure-fallback битого ключа — `tests/test_application_settings_errors.py`. Диалог «Названия месяцев…» удалён, его место занял мастер.
@@ -195,7 +200,7 @@
 - **Типы событий (`EventTypesRoot`)** — «Название типа события», свотчи «Цвет палитры №N», стрелки «Поднять тип»/«Опустить тип», строки типов (контракт `RowItem`);
 - **Карточка сущности (`EntityCardRoot`)** — «Название», даты, «Рейтинг», «Ссылка на музыку», mention-поля по меткам, AI-кнопки «Сгенерировать: …»; кнопки «Сохранить»/«Открыть чар-лист» штатно;
 - **Чар-лист, дизайн-холст (`SheetCanvas`)** — поля по типу (`EditableText`/`CheckBox`/`Button`), инлайн-редактор «Редактирование поля»;
-- **Редактор листов (`SheetEditorRoot`)** — «Ориентация страницы», «Переименование страницы», «Вверх»/«Вниз», «Удалить/Добавить страницу», «Позиция X/Y», «Ширина/Высота», «Кегль», «Текст поля», «Число», «Минимум»/«Максимум», опции;
+- **Редактор листов (`SheetEditorRoot`)** — «Ориентация страницы», «Переименование страницы», «Вверх»/«Вниз», «Удалить/Добавить страницу», «Позиция X/Y», «Ширина/Высота», «Кегль», «Текст поля», «Число», «Минимум»/«Максимум», опции; лента прокручивается целиком — нижняя строка последней страницы видна над футером, кнопки футера не стоят поверх канвы — `tests/presentation/test_sheet_editor_footer.py` (fix 6, вторая половина);
 - **Заполнение листа (`SheetFillRoot`)** — «Значение поля», «Значение поля (многострочно)», «Значение из списка»;
 - **Пресеты листов (`SheetPresetRoot`/`SheetListRoot`)** — «Имя листа», «Текст лицензии», строки списка (текст/контракт `RowItem`);
 - **Просмотр документа (`DocViewerRoot`)** — «Текст документа»;
@@ -237,6 +242,7 @@
 - **Лог дома и честный**: «О приложении → Сохранять логи в файл» пишет `~/.nri_manager/nri_manager.log` (не рядом с exe/checkout), `RotatingFileHandler` ~2 МБ × 3 архива UTF-8, выключение освобождает дескриптор, повторное включение дописывает; обработчик не обещает отсекаемый DEBUG (уровень = общий порог); закрытое окно снимает подписку темы (`remove_listener`) и молчит при последующих переключениях — `tests/presentation/test_views.py`, `tests/test_log_home_ast_pin.py` (AST-пин отсутствия `_app_root`), `tests/presentation/test_theme_apply.py` (AB5, AB6, D1)
 - **Версия в меню**: неактивная строка «Версия X.Y.Z» в «О приложении», источник — `app.__version__`, тестом пинит равенство pyproject (`tomllib`); в UI нет литералов и чтения из Changelog — `tests/test_version_consistency.py` (AB7)
 - **Переключатель темы — одна семантика**: и в лаунчере, и в меню — чекбокс с фиксированной подписью «Светлая тема», состояние — только галкой; текст от темы не зависит, переключение пишет `ui.json` как раньше — `tests/presentation/test_launcher_qml.py`, `tests/presentation/test_views.py` (D2)
+- **Нативная строка заголовка macOS следует теме (fix 2, ui-theme):** у каждого окна при создании и на каждом переключении темы ставится `NSAppearance` aqua/darkAqua по текущей теме через единую дверь `presentation/utils/window_appearance.py` (no-op вне macOS); светлая тема — светлый нативный title bar, тёмная — тёмный; слушатель темы отписывается при закрытии листа/окна — `tests/presentation/test_window_appearance.py` (маппинг тема→appearance, no-op-ветка, отписка), `test_sheet_frame.py` (конструкция листа)
 - **Экспорт открывается у игр**: панель «Экспорт игры…» стартует в каталоге базы текущей игры (`games/<имя>/` из менеджера сессий, не литерал), имя `‹игра›.nri` предполагается, не-нативная русская панель цела — `tests/ui/test_e2e_export.py` (A4)
 
 ## 19. Accessibility-дополнения: живые даты, пресс-действия, описания строк (nri-0017)
@@ -245,6 +251,7 @@
 - **Дата открыта прессом (M2/M3=FI-1, spec `qml-components`)**: `ThemeDateField` держит роль `Button`, имя и `Accessible.onPressAction` внутри компонента (хосты не пере-аннотированы), минимальная ширина — наихудшая подпись хост-форматтера (год не режется, elide остаётся запасным), попап открывается и с AXPress, и с мыши; живьём подтверждено на «Дата» снимка и «Дата начала»/«Дата конца» листа события и карточки — `tests/presentation/test_theme_date_field_accessibility.py`, `test_qml_components.py`, `tests/ui/test_theme_grab.py` (пиксельная проба «год цел»), точечные пины хостов в `test_world_snapshot_*`/`test_event_dialog_island`/`test_entity_card_*`
 - **Табы чар-листов переключаются активацией (B1, spec `character-sheet-editor`)**: у штатной checkable-кнопки мост доступности не даёт ни одного действия, поэтому `ThemeTabButton` держит `Accessible.onPressAction: control.click()` в компоненте — один Press кликает вкладку как мышь и двигает `currentIndex`/checked-пару; face вкладки штатный, не пере-аннотирован — `tests/presentation/test_sheet_list_accessibility.py`, `test_character_sheet_list_dialog.py`
 - **Пресет выбирается одиночным нажатием (B3, spec `character-sheet-editor`)**: активация строки пресета принимает диалог (сначала выбирает строку, затем путь «ОК»: шаблон создаётся, диалог закрывается с accepted-исходом); без нажатия — только подсветка — `tests/presentation/test_character_sheet_preset_dialog.py`
+- **Лицензия пресета целиком видна в диалоге (fix 6)**: полный лицензионный текст переносится по словам и целиком виден — высота поля не меньше высоты полностью завёрстанного текста, элдинга нет — `tests/presentation/test_character_sheet_preset_dialog.py`
 - **Правка редактора и Fill видна в ряду (B2, spec `character-sheet-editor`)**: вместо не проецируемого `QMenuBar` — именованный ряд «Отменить/Повторить/Копировать/Вставить/Дублировать» (редактор) и «Отменить/Повторить» (Fill: редактируемый — виден, read-only — скрыт как прежний `hide()` меню), те же хоткеи `QAction` и тот же вход в историю правок; живые нажатия двигают историю — `tests/presentation/test_character_sheet_editor_dialog.py`, `test_character_sheet_fill_dialog.py`, `test_sheet_window_islands_qml.py`
 - **Строки умеют описание (F6, spec `qml-accessibility`)**: у `RowItem` строковый `accessibleDescription` → `Accessible.description`; лаунчер заполняет его «Открывает игру» — сырой `AXDescription` читается живьём; кнопка «✎» музыки именована «Изменить ссылку на музыку» (CR2/F4) — `tests/presentation/test_rowitem_accessibility.py`, `test_launcher_qml.py`, `test_entity_card_accessibility.py`
 - **Посадка — штатные чекбоксы с ролью и именем (TB3-усиление, spec `character-sheet-host`)**: строка-виджет несёт `QCheckBox` с именем, состояние переключается из дерева доступности — `tests/ui/test_table_host_seats_accessibility.py`, `tests/ui/test_table_host_panel_close.py`

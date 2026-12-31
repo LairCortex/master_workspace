@@ -316,8 +316,8 @@ def test_now_edit_moves_the_outline_without_scrolling(qtbot):
     assert scrolls == []  # the edit alone never asks the view to move
     # …and the delivery was in-place: the membership and texts stayed put,
     # only the flag moved (a reset would have rewound the view's head).
-    assert [row.property("caption") for row in island_rows(panel.quick, "eventRow")] == [
-        "05 Январь 1200 — 05 Январь 1200 · Старт",
+    assert [row.property("fullText") for row in island_rows(panel.quick, "eventRow")] == [
+        "05 Январь 1200 · Старт",
         "07 Март 1200 — ∞ · Пророчество",
     ]
     assert [row.is_now for row in vm.rows] == [False, True]

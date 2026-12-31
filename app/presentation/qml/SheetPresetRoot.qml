@@ -130,41 +130,40 @@ Rectangle {
             Layout.fillWidth: true
         }
 
-        // The migrated read-only QPlainTextEdit (setFixedHeight(140)): the
-        // FULL license text, selectable (selectByMouse = textCursorEnabled),
-        // scrolled by the frame's ScrollView — the spec's «read-only
-        // прокручиваемая лицензия».
+        // The migrated read-only QPlainTextEdit: the FULL license text,
+        // selectable (selectByMouse = textCursorEnabled) and wrap-per-word.
+        // The box grows with the wrapped text (no fixed height, no ScrollView
+        // and no clipping) so the whole text is visible at once — design Д6
+        // «переносы вместо обрезки»; the migrated 140 px frame silently
+        // elided text that needed more lines on a narrow dialog.
         Rectangle {
+            objectName: "licenseBox"
             Layout.fillWidth: true
-            Layout.preferredHeight: 140  // the migrated fixed height
+            Layout.preferredHeight: licenseView.implicitHeight + 2
             radius: Tokens.px(root.islandTokens, "radius.sm", 6)
             color: root.canvasColor
             border.color: root.borderColor
             border.width: 1
             clip: true
 
-            ScrollView {
-                anchors.fill: parent
-                anchors.margins: 1
-                clip: true
-                contentWidth: availableWidth
-
-                TextEdit {
-                    id: licenseView
-                    objectName: "licenseView"
-                    width: parent.availableWidth
-                    readOnly: true
-                    selectByMouse: true
-                    wrapMode: Text.WordWrap
-                    text: sheetPresetVm.licenseText
-                    // nri-0012 task 3.4 (usage-site name, design map): the
-                    // license block is content without a caption above it.
-                    Accessible.name: "Текст лицензии"
-                    color: root.fgColor
-                    // The migrated dialog showed the license at the dialog's
-                    // font size — never smaller than the captions (spec).
-                    font.pixelSize: Tokens.px(root.islandTokens, "font.size.md", 13)
-                }
+            TextEdit {
+                id: licenseView
+                objectName: "licenseView"
+                x: 1
+                y: 1
+                width: parent.width - 2
+                height: implicitHeight
+                readOnly: true
+                selectByMouse: true
+                wrapMode: Text.WordWrap
+                text: sheetPresetVm.licenseText
+                // nri-0012 task 3.4 (usage-site name, design map): the
+                // license block is content without a caption above it.
+                Accessible.name: "Текст лицензии"
+                color: root.fgColor
+                // The migrated dialog showed the license at the dialog's
+                // font size — never smaller than the captions (spec).
+                font.pixelSize: Tokens.px(root.islandTokens, "font.size.md", 13)
             }
         }
 

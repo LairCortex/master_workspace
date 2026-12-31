@@ -19,6 +19,8 @@ dependencies = [
     "yarl>=1.9",  # Origin-хост cookie-гейта читается напрямую (http.py)
     "segno>=1.6",
     "reportlab>=4.0",
+    # Дверь нативного title bar (nri-0029 Д3): NSAppearance только на macOS.
+    "pyobjc-framework-Cocoa>=10 ; sys_platform == 'darwin'",
 ]
 
 [project.optional-dependencies]

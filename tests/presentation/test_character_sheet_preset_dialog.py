@@ -27,7 +27,7 @@ import time
 
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QAccessible
+from PySide6.QtGui import QAccessible, QFontMetrics
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
 
@@ -352,3 +352,48 @@ async def test_press_on_a_row_accepts_that_preset(dlg, service, qtbot):
     assert created[0] == row.id
     assert dlg.result() == QDialog.DialogCode.Accepted
     assert dlg.isVisible() is False
+
+
+# ── license visibility (change nri-0029, 6.1; design Д6) ───────────────────
+
+
+def _license_box(dlg):
+    return find_item(dlg.quick, "licenseBox")
+
+
+def test_license_wraps_and_is_fully_visible_at_default_dialog_size(dlg):
+    """6.1: the full license text is wrapped and completely visible — the
+    visible field height is at least the fully wrapped text height and the
+    text is not elided (design Д6: transfers instead of truncation)."""
+    view = find_item(dlg.quick, "licenseView")
+    box = _license_box(dlg)
+
+    # The field really wraps at its width: the unwrapped text is wider than
+    # the field and the wrapped content is more than a single line.
+    assert view.implicitWidth() > view.width()
+    line_height = QFontMetrics(view.property("font")).height()
+    assert view.implicitHeight() > line_height
+
+    # The visible box grows with the wrapped text: its height is the content
+    # height (no fixed 140 px frame, no clipping, no scrolling away).
+    assert box.height() >= view.implicitHeight() - 0.5
+    assert view.height() >= view.implicitHeight() - 0.5
+    assert abs(box.height() - (view.implicitHeight() + 2)) <= 1.0
+
+    # The text itself is still the full catalog text (nothing dropped).
+    assert view.property("text") == FATE_LICENSE_TEXT
+
+
+def test_license_switched_preset_stays_wrapped_and_visible(dlg):
+    """The same pin after the selection switch (Mörk Borg): the box re-lays
+    out to the new wrapped text and still shows it fully."""
+    dlg.vm.selectPreset(1)
+    QTest.qWait(10)
+    view = find_item(dlg.quick, "licenseView")
+    box = _license_box(dlg)
+    assert view.property("text") == MORK_BORG_LICENSE_TEXT
+    assert view.implicitWidth() > view.width()
+    line_height = QFontMetrics(view.property("font")).height()
+    assert view.implicitHeight() > line_height
+    assert box.height() >= view.implicitHeight() - 0.5
+    assert view.height() >= view.implicitHeight() - 0.5

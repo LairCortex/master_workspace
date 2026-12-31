@@ -351,8 +351,13 @@ async def test_two_switches_do_not_grow_theme_subscribers(
     base = len(theme.subscribers)
 
     window_b = await _switch_via_sheet(application, window_a, wait_for, "beta")
-    await wait_for(lambda: len(theme.subscribers) == base)
+    # NRI-0030 Д8: an open sheet's appearance lambda is now held strongly by
+    # its record (it answers theme changes until unsubscribed by handle), so
+    # it legitimately rides the subscriber list while the sheet is up. Compare
+    # like-for-like: beta is a fresh game and raises its boot-wizard sheet on
+    # open — dismiss it first, then the composition must match the boot one.
     await _dismiss_boot_wizard(application, wait_for)
+    await wait_for(lambda: len(theme.subscribers) == base)
     assert len(theme.subscribers) == base
 
     window_a2 = await _switch_via_sheet(application, window_b, wait_for, "alpha")

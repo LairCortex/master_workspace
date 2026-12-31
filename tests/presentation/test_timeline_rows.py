@@ -24,9 +24,11 @@ from app.domain.game_calendar import (
     reset_current_calendar,
     set_current_calendar,
 )
+from app.presentation.utils.date_utils import (
+    OPEN_END_MARK,
+)
 from app.presentation.views.timeline_rows import (
     DETAIL_MAX_CHARS,
-    OPEN_END_MARK,
     ROW_EVENT,
     ROW_STUB,
     Row,
@@ -78,6 +80,13 @@ def _description(characteristics="", backstory=""):
     return SimpleNamespace(characteristics=characteristics, backstory=backstory)
 
 
+def row_text(row: Row) -> str:
+    """The row's full visible text: the date part, the separator and the
+    name — or the bare stub name (a stub has no date part). The delegate
+    paints exactly these fields, so this is what a row prints."""
+    return f"{row.date_part} · {row.name}" if row.date_part else row.name
+
+
 @pytest.fixture(autouse=True)
 def _default_game_months():
     """Captions are game-calendar text — pin the «Стандартный» preset around
@@ -113,8 +122,30 @@ def test_multi_day_event_gets_exactly_one_row():
         end=date(1200, 3, 10),
         name="Фестиваль",
         token_key=None,
-        caption="03 Март 1200 — 10 Март 1200 · Фестиваль",
+        date_part="03 Март 1200 — 10 Март 1200",
     )]
+
+
+def test_one_day_event_prints_the_date_once():
+    """Design Д5 / spec «Однодневное событие печатает дату один раз»: the
+    pair carries ONE date (no repeated dash) and the untouched name; the
+    full text is the pair joined by the separator."""
+    row, = build_rows([_event(1, date(1200, 12, 28), date(1200, 12, 28), "Славь")])
+    assert row.date_part == "28 Декабрь 1200"
+    assert row.name == "Славь"
+    assert row_text(row) == "28 Декабрь 1200 · Славь"
+
+
+def test_one_day_with_a_chosen_time_keeps_the_time_tail_once():
+    """The time tail rides the single date, not a repeated range."""
+    from app.domain.time_of_day import TimeOfDay
+
+    event = _event(1, date(1200, 3, 5), date(1200, 3, 5), "Слух",
+                   start_time_raw=9 * 60 + 5)
+    event.start_time = TimeOfDay(9, 5)
+    row, = build_rows([event])
+    assert row.date_part == "05 Март 1200, 09:05"
+    assert row_text(row) == "05 Март 1200, 09:05 · Слух"
 
 
 def test_each_event_of_a_sample_gets_its_own_single_row():
@@ -135,14 +166,14 @@ def test_open_event_caption_shows_the_infinity_mark_not_an_invented_end():
     row, = build_rows([_event(1, date(1200, 3, 5), None, "Слух")])
     assert row.end is None
     assert OPEN_END_MARK == "∞"
-    assert row.caption == "05 Март 1200 — ∞ · Слух"
+    assert row_text(row) == "05 Март 1200 — ∞ · Слух"
 
 
 def test_captions_follow_the_game_month_names():
     """Spec «Игровые месяцы»: row text uses the active calendar's names."""
     set_current_calendar(StandardCalendar(month_names={3: "Медвежарь"}))
     row, = build_rows([_event(1, date(1200, 3, 5), date(1200, 3, 9), "Имя")])
-    assert row.caption == "05 Медвежарь 1200 — 09 Медвежарь 1200 · Имя"
+    assert row_text(row) == "05 Медвежарь 1200 — 09 Медвежарь 1200 · Имя"
 
 
 def test_caption_carries_the_chosen_time_after_the_start_date():
@@ -155,7 +186,7 @@ def test_caption_carries_the_chosen_time_after_the_start_date():
     event = _event(1, date(1200, 3, 5), None, "Слух", start_time_raw=9 * 60 + 5)
     event.start_time = TimeOfDay(9, 5)
     row, = build_rows([event])
-    assert row.caption == "05 Март 1200, 09:05 — ∞ · Слух"
+    assert row_text(row) == "05 Март 1200, 09:05 — ∞ · Слух"
 
 
 # ── type token (duck-typed) ───────────────────────────────────────────────────
@@ -255,7 +286,7 @@ def test_open_event_started_before_the_window_stays_visible():
     event = _event(1, date(1200, 1, 1), None, "бессрочное")
     rows = build_rows([event], _WINDOW)
     assert [row.event_id for row in rows] == [1]
-    assert rows[0].caption == "01 Январь 1200 — ∞ · бессрочное"
+    assert row_text(rows[0]) == "01 Январь 1200 — ∞ · бессрочное"
 
 
 def test_event_touching_the_window_border_is_visible():
@@ -384,13 +415,13 @@ def test_bc_captions_carry_the_suffix_and_rows_mirror_the_eras():
     """Spec «Годы до нашей эры на шкале»: строка показывает суффикс
     «N г. до н.э.», открытый конец по-прежнему ∞ и без эры."""
     row, = build_rows([_event(1, date(44, 3, 5), None, "Кассаций", start_bc=True)])
-    assert row.caption == "05 Март 44 г. до н.э. — ∞ · Кассаций"
+    assert row_text(row) == "05 Март 44 г. до н.э. — ∞ · Кассаций"
     assert (row.start_bc, row.end_bc) == (True, False)
     closed = build_rows([_event(
         2, date(100, 1, 1), date(70, 1, 1), "Империя",
         start_bc=True, end_bc=True,
     )])[0]
-    assert closed.caption == (
+    assert row_text(closed) == (
         "01 Январь 100 г. до н.э. — 01 Январь 70 г. до н.э. · Империя"
     )
     assert (closed.start_bc, closed.end_bc) == (True, True)
@@ -745,7 +776,7 @@ class TestTree:
             (ROW_STUB, 1), (ROW_EVENT, 2)
         ]
         stub, child = rows
-        assert stub.caption == "Поход"
+        assert stub.name == "Поход"
         assert stub.detail == ""
         assert stub.token_key is None
         assert (stub.depth, stub.parent_id) == (0, None)
@@ -856,23 +887,23 @@ class TestTreelessSampleIsWordForWordTheOldFlatList:
         assert build_rows(events) == [
             Row(event_id=2, start=date(500, 6, 1), end=None,
                 name="500 лет до н.э.", token_key=None,
-                caption="01 Июнь 500 г. до н.э. — ∞ · 500 лет до н.э.",
+                date_part="01 Июнь 500 г. до н.э. — ∞",
                 start_bc=True),
             Row(event_id=1, start=date(1, 1, 1), end=None,
                 name="1 год до н.э.", token_key=None,
-                caption="01 Январь 1 г. до н.э. — ∞ · 1 год до н.э.",
+                date_part="01 Январь 1 г. до н.э. — ∞",
                 detail="сага", start_bc=True),
             Row(event_id=3, start=date(1, 1, 1), end=None, name="наша эра",
-                token_key=None, caption="01 Январь 1 — ∞ · наша эра"),
+                token_key=None, date_part="01 Январь 1 — ∞"),
             Row(event_id=4, start=date(1200, 3, 5), end=None,
                 name="первое-в-дне", token_key="color.chart.2",
-                caption="05 Март 1200 — ∞ · первое-в-дне"),
+                date_part="05 Март 1200 — ∞"),
             Row(event_id=9, start=date(1200, 3, 5), end=None,
                 name="второе-в-дне", token_key=None,
-                caption="05 Март 1200 — ∞ · второе-в-дне"),
+                date_part="05 Март 1200 — ∞"),
             Row(event_id=20, start=date(2026, 1, 1), end=None, name="наши дни",
                 token_key="color.chart.1",
-                caption="01 Январь 2026 — ∞ · наши дни"),
+                date_part="01 Январь 2026 — ∞"),
         ]
 
     def test_expanding_ids_that_bear_no_children_changes_nothing(self):

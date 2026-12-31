@@ -310,8 +310,8 @@ async def test_wizard_apply_from_the_sheet_repaints_the_feed_without_restart(
 
     def _caption() -> str:
         return next(
-            row.caption for row in timeline_probe.rows(window)
-            if "Присяга" in row.caption
+            timeline_probe.row_text(row) for row in timeline_probe.rows(window)
+            if "Присяга" in timeline_probe.row_text(row)
         )
 
     window.calendar_wizard_action.trigger()
@@ -554,7 +554,7 @@ async def test_applied_calendar_repaints_feed_chip_detail_and_popup(
     canvas = timeline_probe.tape(window)
     await wait_for(
         lambda: any(
-            "02 Светопрел 1200" in row.caption for row in canvas.rows
+            "02 Светопрел 1200" in timeline_probe.row_text(row) for row in canvas.rows
         )
     )
     # Chip: the active window re-captioned through the active calendar.
@@ -621,7 +621,7 @@ async def test_applied_calendar_repaints_feed_chip_detail_and_popup(
     assert wizard._stack.currentWidget() is not wizard._pages[STEP_REPORT]
     await helpers.wait_until_settled()
     assert any(
-        "02 Светопрел 1200" in row.caption for row in timeline_probe.rows(window)
+        "02 Светопрел 1200" in timeline_probe.row_text(row) for row in timeline_probe.rows(window)
     )
 
     # A wizard still OPEN when the game closes must not outlive its session —

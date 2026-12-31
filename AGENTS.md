@@ -44,7 +44,7 @@ Every design-bound task (UI/UX review, visual QA, checked rendered interface, re
 
 ## GUI verification on a real display (computer-use MCP)
 
-`munim-computer-use` (MCP server `computer-use`) gives the agent eyes and hands on the real desktop: it reads the app's accessibility tree, presses/types into a target window without moving the user's pointer, and captures whole windows or zoomed regions. Registered in `.kilo/kilo.json` — that directory is git-ignored, so a fresh machine re-registers it. Binaries: npm launcher `/opt/homebrew/bin/munim-computer-use`, native binary cached under `~/.cache/munim-computer-use/<version>/`. Browser tools are switched off with `COMPUTER_USE_BROWSER=0`; only the 18 desktop tools load.
+`munim-computer-use` (MCP server `computer-use`) gives the agent eyes and hands on the real desktop: it reads the app's accessibility tree, presses/types into a target window without moving the user's pointer, and captures whole windows or zoomed regions. Registered in the global `~/.config/kilo/kilo.json` (server name `computer-use`, `COMPUTER_USE_BROWSER=0`), so every project gets it; a fresh machine re-installs the npm launcher (`npm install -g munim-computer-use`, lands on PATH) and re-adds the entry, the native binary caches itself under `~/.cache/munim-computer-use/<version>/`. Browser tools are switched off with `COMPUTER_USE_BROWSER=0`; only the desktop tools load (32 as of server 0.20.3 — `get_app_state`, `perform_action`, `list_windows`, `run_steps`, …).
 
 Install / re-check permissions:
 

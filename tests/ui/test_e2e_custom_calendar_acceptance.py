@@ -418,7 +418,7 @@ async def test_custom_calendar_from_wizard_to_every_caption_and_restart(
         # строке»).
         tape = timeline_probe.tape(window)
         row = next(r for r in tape.rows if r.name == INTERCALARY_EVENT)
-        assert row.caption == f"{INTERCALARY_CAPTION} · {INTERCALARY_EVENT}"
+        assert timeline_probe.row_text(row) == f"{INTERCALARY_CAPTION} · {INTERCALARY_EVENT}"
         helpers.click_timeline_event(window, INTERCALARY_EVENT)
         await wait_for(lambda: window.detail_panel.vm.title == INTERCALARY_EVENT)
         assert window.detail_panel.vm.dateText == INTERCALARY_CAPTION
@@ -458,7 +458,7 @@ async def test_custom_calendar_from_wizard_to_every_caption_and_restart(
 
         tape = timeline_probe.tape(window)
         row = next(r for r in tape.rows if r.name == BC_EVENT)
-        assert row.caption == f"{BC_CAPTION} · {BC_EVENT}"
+        assert timeline_probe.row_text(row) == f"{BC_CAPTION} · {BC_EVENT}"
         helpers.click_timeline_event(window, BC_EVENT)
         await wait_for(lambda: window.detail_panel.vm.title == BC_EVENT)
         assert window.detail_panel.vm.dateText == BC_CAPTION
@@ -535,10 +535,10 @@ async def test_custom_calendar_from_wizard_to_every_caption_and_restart(
         )
         await helpers.wait_until_settled()
         tape2 = timeline_probe.tape(window2)
-        assert next(r for r in tape2.rows if r.name == INTERCALARY_EVENT).caption == (
+        assert timeline_probe.row_text(next(r for r in tape2.rows if r.name == INTERCALARY_EVENT)) == (
             f"{INTERCALARY_CAPTION} · {INTERCALARY_EVENT}"
         )
-        assert next(r for r in tape2.rows if r.name == BC_EVENT).caption == (
+        assert timeline_probe.row_text(next(r for r in tape2.rows if r.name == BC_EVENT)) == (
             f"{BC_CAPTION} · {BC_EVENT}"
         )
         assert timeline_probe.chip_caption(window2) == "Все дни"
@@ -728,7 +728,7 @@ async def test_custom_calendar_midgame_shorten_shows_shift_report(
 
         def captions() -> dict[str, str]:
             return {
-                row.name: row.caption
+                row.name: timeline_probe.row_text(row)
                 for row in timeline_probe.tape(window).rows
             }
 
@@ -821,16 +821,16 @@ async def test_custom_calendar_midgame_shorten_shows_shift_report(
         # on untouched months re-spoken exactly as before.
         await wait_for(
             lambda: captions().get(SHIFTED_RANGE_EVENT)
-            == f"{RANGE_CAPTION_NEW} · {SHIFTED_RANGE_EVENT}"
+            == f"{SHORTENED_LENGTH:02d} {_LEDYAN} 2 · {SHIFTED_RANGE_EVENT}"
         )
         assert captions() == {
-            SHIFTED_RANGE_EVENT: f"{RANGE_CAPTION_NEW} · {SHIFTED_RANGE_EVENT}",
+            SHIFTED_RANGE_EVENT: f"{SHORTENED_LENGTH:02d} {_LEDYAN} 2 · {SHIFTED_RANGE_EVENT}",
             SHIFTED_OPEN_EVENT: f"{OPEN_CAPTION_NEW} · {SHIFTED_OPEN_EVENT}",
             CALM_EVENT: f"{CALM_CAPTION} · {CALM_EVENT}",
         }
         # Detailная: the panel that stayed open rebuilt with the clamped pair…
         assert window.detail_panel.vm.title == SHIFTED_RANGE_EVENT
-        assert window.detail_panel.vm.dateText == RANGE_CAPTION_NEW
+        assert window.detail_panel.vm.dateText == f"{SHORTENED_LENGTH:02d} {_LEDYAN} 2"
         # …and freshly clicking the open-ended record shows its new half-window.
         helpers.click_timeline_event(window, SHIFTED_OPEN_EVENT)
         await wait_for(

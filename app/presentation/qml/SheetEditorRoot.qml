@@ -459,6 +459,11 @@ Rectangle {
                 Layout.fillHeight: true
                 vm: root.vm
                 mode: "design"
+                // Д6 (NRI-0029 task 7.1): the canvas reserves the footer row's
+                // height as a bottom scroll inset, so the last page's bottom
+                // row scrolls above the footer buttons (the layout itself is
+                // untouched — the footer stays a fixed sibling below).
+                footerReserve: footerRow.height
                 // picture double-click hands the file pick to the facade
                 // (QFileDialog, ImageStore ingest — the old panel/canvas pair)
                 onImageFileRequested: (fieldId) => root.imagePickRequested(fieldId)
@@ -928,6 +933,8 @@ Rectangle {
         // (defaultButton above) — the wrapper clicks it when inline editing
         // did not consume Enter.
         RowLayout {
+            id: footerRow
+            objectName: "footerRow"
             Layout.fillWidth: true
             spacing: root.gapSm
             Item { Layout.fillWidth: true }

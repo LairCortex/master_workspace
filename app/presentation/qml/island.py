@@ -42,6 +42,7 @@ from app.presentation.qml.engine import (
     load_island,
     release_island,
 )
+from app.presentation.utils.window_appearance import apply_appearance
 
 __all__ = [
     "IslandDialogMixin",
@@ -83,6 +84,13 @@ class IslandDialogMixin:
     #: comment at its site) and sets this flag to ``False``.
     island_release_deferred: bool = True
 
+    #: The window's own title-bar appearance subscription (nri-0029 Д3,
+    #: live audit 2026-12-31: every island window's title bar follows the
+    #: theme; the char-sheet windows were the missed construction sites).
+    #: Class-level defaults: release checks them without a getattr dance.
+    _island_appearance_listener = None
+    _island_appearance_theme = None
+
     def island_source(self) -> str:
         """Absolute path of the island's root QML file (overridden)."""
         raise NotImplementedError
@@ -123,6 +131,7 @@ class IslandDialogMixin:
         if getattr(self, "_palette", None) is None:
             palette_theme = getattr(self, "_qml_theme", None) or self._theme
             self._palette = QmlPalette(palette_theme, parent=self)
+        self._bind_window_appearance()
         objects = self.island_objects()
         self._context = island_context(engine, self, **objects)
         for obj in objects.values():
@@ -181,6 +190,33 @@ class IslandDialogMixin:
         clicked.emit()
         return True
 
+    # ── native title bar (nri-0029 Д3) ─────────────────────────────────────
+
+    def _bind_window_appearance(self) -> None:
+        """Theme the window's native title bar and follow every switch.
+
+        The door itself re-asserts on every show; this subscription covers
+        theme switches while the window is open. Idempotent: a second
+        ``setup_island`` must not stack a second listener.
+        """
+        if self._island_appearance_listener is not None:
+            return
+        theme = getattr(self, "_qml_theme", None) or getattr(self, "_theme", None)
+        if theme is None:
+            return
+        self._island_appearance_theme = theme
+        apply_appearance(self, theme.theme)
+        self._island_appearance_listener = theme.add_listener(
+            lambda: apply_appearance(self, theme.theme)
+        )
+
+    def _release_window_appearance(self) -> None:
+        listener = self._island_appearance_listener
+        if listener is not None:
+            self._island_appearance_theme.remove_listener(listener)
+            self._island_appearance_listener = None
+            self._island_appearance_theme = None
+
     # ── release: one loop turn after the window closed, never inside QML ──
 
     def release_island(self) -> None:
@@ -199,6 +235,7 @@ class IslandDialogMixin:
         must not stay a live theme listener (weakness and destroyed-signals
         are both unreliable; see qml_palette for the measurements).
         """
+        self._release_window_appearance()
         palette = getattr(self, "_palette", None)
         if palette is not None:
             palette.detach()

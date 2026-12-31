@@ -97,7 +97,12 @@ Item {
     // ── delivered roles (TimelineRowModel roleNames) ────────────────────────
     required property int index
     required property var eventId
-    required property string caption
+    // NRI-0029 task 4.1 (design Д5): the row carries the pair the core built
+    // — the date part and the name — instead of one glued string; the visual
+    // line is split below (the date elides, the name never) and the full
+    // text is computed once for the accessible name/tooltip.
+    required property string datePart
+    required property string name
     required property string detail
     required property var tokenKey
     required property var flags
@@ -138,6 +143,13 @@ Item {
     // (the live audit pinned the elbow↔mark coincidence; tasks 11.1/11.2).
     readonly property real captionLineY: textTopPad + rowText.height / 2
 
+    // NRI-0029 task 4.1 (design Д5): the row's full visible text — the date
+    // part plus the name, or the bare name for a stub (no date part). The
+    // accessible name and the tooltip read exactly this; the visual line is
+    // the split below, never a second rule engine.
+    readonly property string fullText:
+        datePart.length > 0 ? datePart + " · " + name : name
+
     // ── interaction channel to the root ─────────────────────────────────────
     signal rowClicked()
     signal rowDoubleClicked()
@@ -170,7 +182,7 @@ Item {
     // contract's empty) and its Press opens and selects nothing. The mouse
     // paths below stay untouched (single = select).
     Accessible.role: Accessible.ListItem
-    Accessible.name: row.caption
+    Accessible.name: row.fullText
     Accessible.description: row.stubRow ? "" : "Открывает событие"
     Accessible.onPressAction: {
         if (!row.stubRow) {
@@ -235,7 +247,7 @@ Item {
     // caption carries the full name and the real range, shown even when the
     // text itself elides. Declared with the library shim, shown by the
     // island's bridge on hover.
-    Nri.tooltip: row.caption
+    Nri.tooltip: row.fullText
 
     // Selection / hover washes, full row width exactly like fillRect(rect).
     // The selection is the accent itself (alpha 1); the hover wash is the
@@ -373,18 +385,38 @@ Item {
                            row.tokenKey ? String(row.tokenKey) : "", row.mutedColor)
     }
 
-    // The caption line. Selected rows flip to accent.fg while washed. Parent
-    // rows reserve the chevron square so no caption ever hides under it.
+    // The caption line — TWO texts (NRI-0029 task 4.2, design Д5): the date
+    // part elides Middle and keeps the width left of the name; the name never
+    // elides and keeps its implicit width, so the column truncation eats the
+    // date, never the event name (spec «При обрезке строки ... многоточие
+    // SHALL съедать даты, а не имя»). A stub has an empty date part and paints
+    // the name alone. Both share the one caption line at ``rowText``'s
+    // vertical center: the date owns ``rowText`` (its height/vertical center
+    // the chevron, the elbow and the mark anchor to), the name rides right of
+    // it in the same line. Selected rows flip to accent.fg while washed;
+    // parent rows reserve the chevron square so no caption ever hides under
+    // it. The texts are direct siblings so the anchors below still resolve.
+    readonly property real captionWidth: Math.max(row.width - row.textIndent
+        - row.contentShift - row.textLeftPad - (row.chevronRow ? 34 : 0), 0)
+
     Text {
         id: rowText
         objectName: "rowText"
         x: row.textIndent + row.contentShift
-        width: Math.max(row.width - row.textIndent - row.contentShift
-                        - row.textLeftPad - (row.chevronRow ? 34 : 0), 0)
-        anchors.top: parent.top
-        anchors.topMargin: row.textTopPad
-        text: row.caption
-        elide: Text.ElideRight
+        y: row.textTopPad
+        width: Math.max(captionWidth - rowName.implicitWidth - 2, 0)
+        text: row.datePart
+        elide: Text.ElideMiddle
+        font.pixelSize: Tokens.px(row.islandTokens, "font.size.md", 13)
+        color: row.selectedRow ? row.accentFgColor : row.fgColor
+    }
+    Text {
+        id: rowName
+        objectName: "rowName"
+        x: row.textIndent + row.contentShift + rowText.width + 2
+        y: row.textTopPad
+        text: row.name
+        elide: Text.ElideNone
         font.pixelSize: Tokens.px(row.islandTokens, "font.size.md", 13)
         color: row.selectedRow ? row.accentFgColor : row.fgColor
     }

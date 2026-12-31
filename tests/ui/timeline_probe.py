@@ -76,6 +76,11 @@ def panel(window):
     return window.timeline_widget
 
 
+def row_text(row) -> str:
+    """The ladder row's full painted caption: date part, a « · », the name."""
+    return f"{row.date_part} · {row.name}" if row.date_part else row.name
+
+
 def root(window):
     """The island root item (the facade's root-contract surface)."""
     return window.timeline_widget._root

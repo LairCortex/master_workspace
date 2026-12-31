@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 
 from app.presentation.theme.catalog import attach_theme, set_role
 from app.presentation.theme.qml_palette import SCRIM_COLOR
+from app.presentation.utils.window_appearance import apply_appearance
 
 #: Fallbacks of the header отступы — the numbers tokens.json itself carries
 #: (space.md / space.sm); only an off-skin sheet (design D7) ever reads them.
@@ -82,6 +83,9 @@ class SheetFrame(QDialog):
     ) -> None:
         super().__init__(parent)
         self._theme = theme
+        # D3 (nri-0029): released explicitly in done() like the theme-action
+        # listener on windows that subscribe.
+        self._appearance_listener = None
         side_px = self._token_px("space.md", _SIDE_MARGIN_FALLBACK_PX)
         row_px = self._token_px("space.sm", _ROW_MARGIN_FALLBACK_PX)
 
@@ -148,6 +152,13 @@ class SheetFrame(QDialog):
             # strip can sit above the header (live defect 2026-10-02).
             attach_theme(self, self._theme, sheet=True)
             self._theme.apply()
+            # D3 (nri-0029): the native title bar follows the theme at
+            # construction and on every switch; the handle is released in
+            # done() like on the other windows.
+            apply_appearance(self, self._theme.theme)
+            self._appearance_listener = self._theme.add_listener(
+                lambda: apply_appearance(self, self._theme.theme)
+            )
 
     def _token_px(self, key: str, fallback: int) -> int:
         """A size token as integer px from the runtime's loaded tokens;
@@ -209,3 +220,12 @@ class SheetFrame(QDialog):
     def resizeEvent(self, event) -> None:  # noqa: N802 — Qt API
         super().resizeEvent(event)
         self._scrim.setGeometry(self.rect())
+
+    def done(self, result: int) -> None:  # noqa: N802 — Qt API name
+        # D3 (nri-0029): release the appearance listener before the frame goes
+        # down; every close route (header «Закрыть», Esc → reject, programmatic
+        # close) passes through done() on QDialog.
+        if self._theme is not None:
+            self._theme.remove_listener(self._appearance_listener)
+            self._appearance_listener = None
+        super().done(result)

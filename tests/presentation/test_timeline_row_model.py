@@ -84,7 +84,7 @@ class TestRoleContract:
         isLastSibling closing the branch)."""
         names = set(TimelineRowModel().roleNames().values())
         assert names == {
-            b"eventId", b"caption", b"detail", b"tokenKey", b"flags",
+            b"eventId", b"datePart", b"name", b"detail", b"tokenKey", b"flags",
             b"kind", b"depth", b"hasChildren", b"expanded", b"isLastSibling",
         }
 
@@ -107,8 +107,9 @@ class TestEntriesFromBuildRows:
         model = _model_of(rows)
         assert _field(model, 0, model.EVENT_ID_ROLE) == 1
         assert _field(
-            model, 0, model.CAPTION_ROLE
-        ) == "20 Февраль 1200 — 10 Март 1200 · War"
+            model, 0, model.DATE_PART_ROLE
+        ) == "20 Февраль 1200 — 10 Март 1200"
+        assert _field(model, 0, model.NAME_ROLE) == "War"
         assert _field(model, 0, model.TOKEN_KEY_ROLE) == "color.chart.1"
         assert _field(model, 0, model.FLAGS_ROLE) == {"selectable": True, "isNow": False}
         assert _field(model, 0, model.DETAIL_ROLE) == ""  # no description carried
@@ -129,7 +130,8 @@ class TestEntriesFromBuildRows:
         row has no token — the delegate paints the muted mark itself."""
         rows = build_rows([_Event(2, date(1200, 3, 5), None, "Prophecy")])
         model = _model_of(rows)
-        assert _field(model, 0, model.CAPTION_ROLE) == "05 Март 1200 — ∞ · Prophecy"
+        assert _field(model, 0, model.DATE_PART_ROLE) == "05 Март 1200 — ∞"
+        assert _field(model, 0, model.NAME_ROLE) == "Prophecy"
         assert _field(model, 0, model.TOKEN_KEY_ROLE) is None
         assert _field(model, 0, model.FLAGS_ROLE) == {"selectable": True, "isNow": False}
 
@@ -173,11 +175,12 @@ class TestGetConvenience:
         ]))
         row = model.get(0)
         assert set(row) == {
-            "eventId", "caption", "detail", "tokenKey", "flags",
+            "eventId", "datePart", "name", "detail", "tokenKey", "flags",
             "kind", "depth", "hasChildren", "expanded", "isLastSibling",
         }
         assert row["eventId"] == 7
-        assert row["caption"] == "01 Март 1200 — ∞ · Слух"
+        assert row["datePart"] == "01 Март 1200 — ∞"
+        assert row["name"] == "Слух"
         assert row["detail"] == ""
         assert row["tokenKey"] == "color.chart.5"
         assert row["flags"] == {"selectable": True, "isNow": False}
@@ -220,7 +223,7 @@ class TestReapplyFlags:
         model = _model_of(build_rows(self.EVENTS, now=date(1200, 1, 5)))
         assert [entry.flags["isNow"] for entry in model.entries] == [True, False]
         resets, changes = self._spy(model)
-        captions_before = [entry.caption for entry in model.entries]
+        captions_before = [(entry.date_part, entry.name) for entry in model.entries]
 
         model.reapply_flags(build_rows(self.EVENTS))  # «now» gone: nobody today
 
@@ -229,7 +232,7 @@ class TestReapplyFlags:
         assert changes == [
             (0, model.rowCount() - 1, [model.FLAGS_ROLE])
         ]  # one scoped repaint of the delivered rows
-        assert [entry.caption for entry in model.entries] == captions_before
+        assert [(entry.date_part, entry.name) for entry in model.entries] == captions_before
         # The scalars QML re-reads after dataChanged carry the new state.
         assert _field(model, 0, model.FLAGS_ROLE) == {"selectable": True, "isNow": False}
 
@@ -282,8 +285,8 @@ class TestRebuildAndEmpty:
         model = _model_of(build_rows([
             _Event(1, date(1200, 1, 1), date(1200, 1, 1), "x")
         ]))
-        assert model.data(model.index(5), model.CAPTION_ROLE) is None
-        assert model.data(QModelIndex(), model.CAPTION_ROLE) is None
+        assert model.data(model.index(5), model.DATE_PART_ROLE) is None
+        assert model.data(QModelIndex(), model.DATE_PART_ROLE) is None
         assert model.rowCount(model.index(0)) == 0  # rows have no children
         # Unclaimed Qt roles (Display/Edit/…) answer None — the delegates read
         # the model exclusively through the four custom roles.
@@ -293,17 +296,18 @@ class TestRebuildAndEmpty:
     def test_entries_are_slots_scalars_only(self):
         """The delivered structs are ``__slots__`` records (design D2) — the
         event source object never rides along; the record carries exactly the
-        five flat scalars plus the NRI-0023 tree scalars (kind/depth/
-        hasChildren/expanded plus the task 11.1 is_last_sibling)."""
+        six flat scalars (event_id/date_part/name/detail/token_key/flags)
+        plus the NRI-0023 tree scalars (kind/depth/hasChildren/expanded plus
+        the task 11.1 is_last_sibling)."""
         model = _model_of([
             Row(event_id=1, start=date(1200, 1, 1), end=None, name="Open",
-                token_key=None, caption="01 Январь 1200 — ∞ · Open",
+                token_key=None, date_part="01 Январь 1200 — ∞",
                 detail="лес растёт"),
         ])
         (entry,) = model.entries
         assert isinstance(entry, _RowEntry)
         assert set(type(entry).__slots__) == {
-            "event_id", "caption", "detail", "token_key", "flags",
+            "event_id", "date_part", "name", "detail", "token_key", "flags",
             "kind", "depth", "has_children", "expanded", "is_last_sibling",
         }
         assert entry.detail == "лес растёт"
@@ -457,7 +461,8 @@ class TestTreeDelivery:
         model = _model_of(rows, expanded={1})  # the set names even a stub
         assert _field(model, 0, model.FLAGS_ROLE) == {"selectable": False, "isNow": False}
         assert _field(model, 0, model.KIND_ROLE) == "stub"
-        assert _field(model, 0, model.CAPTION_ROLE) == "Родитель"
+        assert _field(model, 0, model.DATE_PART_ROLE) == ""
+        assert _field(model, 0, model.NAME_ROLE) == "Родитель"
         assert _field(model, 0, model.TOKEN_KEY_ROLE) is None
         assert _field(model, 0, model.DETAIL_ROLE) == ""
         assert _field(model, 0, model.HAS_CHILDREN_ROLE) is True

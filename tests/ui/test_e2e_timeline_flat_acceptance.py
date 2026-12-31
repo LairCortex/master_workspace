@@ -41,11 +41,16 @@ async def _create(window, wait_for, name, *, start=None, end=None,
 
 
 def _row_text(window, delegate) -> str:
-    """The painted ``rowText`` (the caption line) of one materialized delegate."""
-    return next(
-        i.property("text") for i in timeline_probe.walk_items(delegate)
-        if i.objectName() == "rowText"
+    """The painted caption line of one materialized delegate: date part, a
+    « · », the name — the split the delegate paints (NRI-0029 task 4.2)."""
+    items = list(timeline_probe.walk_items(delegate))
+    date_text = next(
+        i.property("text") for i in items if i.objectName() == "rowText"
     )
+    name_text = next(
+        i.property("text") for i in items if i.objectName() == "rowName"
+    )
+    return f"{date_text} · {name_text}" if date_text else name_text
 
 
 def _row_detail(window, delegate):
@@ -82,7 +87,7 @@ async def test_flat_list_one_row_per_event_with_captions(app, wait_for):
 
     delegate = timeline_probe.reveal(window, tape.index_for_event(winter))
     caption = "03 Март 1200 — 10 Март 1200 · Долгая зима"
-    assert delegate.property("caption") == caption   # the delivered scalar
+    assert delegate.property("fullText") == caption   # the delivered scalar
     assert _row_text(window, delegate) == caption    # what the row paints
 
 
@@ -100,9 +105,9 @@ async def test_open_ended_row_shows_infinity(app, wait_for):
     assert len(rows) == 1
     assert rows[0].end is None                       # the row never asserts an end
     caption = "01 Июнь 1200 — ∞ · Вечный лес"
-    assert rows[0].caption == caption
+    assert timeline_probe.row_text(rows[0]) == caption
     delegate = timeline_probe.reveal(window, tape.index_for_event(event_id))
-    assert delegate.property("caption") == caption
+    assert delegate.property("fullText") == caption
     assert "∞" in _row_text(window, delegate)
 
 
@@ -172,7 +177,7 @@ async def test_row_tooltip_carries_name_and_range(app, wait_for):
     event_id = helpers.find_event_id(window, "Совет теней")
     idx = tape.index_for_event(event_id)
     delegate = timeline_probe.reveal(window, idx)
-    caption = tape.rows[idx].caption
+    caption = timeline_probe.row_text(tape.rows[idx])
     assert caption == "01 Апрель 1200 — 09 Апрель 1200 · Совет теней"
     # declared on the row itself (the Nri shim scope the delegate pins)
     assert timeline_probe.tooltip_of_item(delegate) == caption
@@ -245,7 +250,7 @@ async def test_row_paints_the_description_line_under_the_caption(app, wait_for):
         ("Зимний поход", "Снег укрыл перевалы",
          "01 Ноябрь 1200 — 20 Декабрь 1200 · Зимний поход"),
         ("Летопись", "летописи молчат",
-         "02 Ноябрь 1200 — 02 Ноябрь 1200 · Летопись"),
+         "02 Ноябрь 1200 · Летопись"),
     ):
         event_id = helpers.find_event_id(window, name)
         idx = tape.index_for_event(event_id)

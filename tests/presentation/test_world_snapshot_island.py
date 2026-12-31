@@ -7,7 +7,10 @@ from PySide6.QtCore import QCoreApplication, QUrl
 from PySide6.QtQuickWidgets import QQuickWidget
 
 from app.domain.game_calendar import MonthDay
-from app.presentation.views.world_snapshot_widget import WorldSnapshotWidget
+from app.presentation.views.world_snapshot_widget import (
+    WorldSnapshotWidget,
+    WorldSnapshotWindow,
+)
 from tests.presentation.qml_helpers import (
     click_item,
     find_item,
@@ -306,3 +309,50 @@ def test_live_retheme_keeps_expansion_and_scroll(qtbot, tmp_path):
     assert widget.quick.rootObject().objectName() == "worldSnapshotRoot"
     assert widget.vm._expanded == expanded
     assert list_view.property("contentY") == before
+
+
+# ── 5.1 — Д6: статистика снимка переносится по разделителям счётчика ─────────
+
+
+def test_stats_wrap_at_counter_separators_at_default_sheet_width(qtbot):
+    """Задача 5.1: на дефолтной ширине листа статистика не элдится — счётчики
+    переносятся по разделителям, каждый токен целиком, ничего не обрезано по
+    краю листа. Замер завёрстанной ширины против области (implicitWidth /
+    lineCount / paintedWidth) без OS-зависимых чисел."""
+    widget = WorldSnapshotWidget()
+    widget.resize(
+        WorldSnapshotWindow.DEFAULT_SIZE.width(),
+        WorldSnapshotWindow.DEFAULT_SIZE.height(),
+    )
+    qtbot.addWidget(widget)
+    widget.populate(
+        [_event(), _event()],
+        date(1200, 1, 15),
+        None,
+        {
+            "character": [_entity(1, "Герой"), _entity(2, "Злодей", 16)],
+            "organization": [_entity(3, "Гильдия")],
+            "item": [_entity(5, "Меч")],
+        },
+    )
+    widget.show()
+    QCoreApplication.processEvents()
+    widget.quick.grab()
+    QCoreApplication.processEvents()
+
+    stats = find_item(widget.quick, "snapshotStats")
+    assert bool(stats.property("visible")) is True
+    text = str(stats.property("text"))
+    assert text != ""
+    assert "Дата: 15 Январь 1200" in text
+    assert "Событий: 2" in text
+    assert "Персонажей: 2" in text
+    assert "Организаций: 1" in text
+    assert "Локаций: 1" in text
+    assert "Предметов: 1" in text
+
+    # One line would not fit the sheet — before the fix the tail was elided.
+    assert float(stats.property("implicitWidth")) > float(stats.width())
+    # Wrapped instead of elided: several lines, each inside the box.
+    assert int(stats.property("lineCount")) >= 2
+    assert float(stats.property("paintedWidth")) <= float(stats.width()) + 1

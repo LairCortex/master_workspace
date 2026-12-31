@@ -25,7 +25,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from app.domain.date_era import DurationParts, entity_age_duration
+from app.domain.date_era import DurationParts, entity_age_duration, era_key
 from app.domain.game_calendar import (
     DEFAULT_MONTH_NAMES,
     MAX_YEAR,
@@ -135,6 +135,49 @@ def format_event_start(
     if start_time is None:
         return caption
     return f"{caption}, {start_time.format_hhmm()}"
+
+
+#: Explicit open-end mark shown instead of an end date (spec «Бессрочные
+#: события в списке»): an open range never invents a closing date, the
+#: row prints this mark instead. Re-exported by ``timeline_rows`` (the ladder
+#: owns no second copy of the mark).
+OPEN_END_MARK = "∞"
+
+
+def format_event_range(
+    start: GameCoord | date | None,
+    start_bc: bool,
+    end: GameCoord | date | None,
+    end_bc: bool,
+    start_time: TimeOfDay | None,
+    open_label: str = OPEN_END_MARK,
+) -> str:
+    """The date part of an event's caption: its start, its end, or one date.
+
+    The single knowledge behind every surface that prints an event's date
+    range (the ladder row, the world snapshot, the event card and the entity
+    preview): a closed event that started and ended on the SAME day prints
+    that date once — no repeated dash (design Д5, spec event-timeline
+    «Однодневное событие печатает дату один раз»); a multi-day range prints
+    ``start — end``; an open end prints ``start — <open_label>`` and asserts
+    no closing date. The start side goes through :func:`format_event_start`,
+    so a chosen wall-clock time rides the date as the shared ``', HH:MM'``
+    tail while an untimed event keeps the plain caption; the end side is a
+    plain day. ``open_label`` is the explicit open-end mark — the ladder
+    prints ``∞``, the entity card its own word «Бессрочно» (the surfaces keep
+    their own vocabulary, the one-day rule is shared).
+
+    The comparison runs on the shared chronological key (design D2), so a BC
+    span that starts and ends in the same BC year reads as one day, and the
+    intercalary coordinates compare by their own key too — the active
+    calendar's month names decide both sides on every call.
+    """
+    start_text = format_event_start(start, start_bc, start_time)
+    if end is None:
+        return f"{start_text} — {open_label}"
+    if era_key(start, start_bc) == era_key(end, end_bc):
+        return start_text
+    return f"{start_text} — {format_game_date(end, is_bc=end_bc)}"
 
 
 def event_start_time(event: object) -> TimeOfDay | None:

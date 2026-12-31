@@ -126,8 +126,17 @@ def _pixel(widget, it, fx: float, fy: float = 0.5) -> QColor:
 
 
 def _row_right_pixel(widget, idx: int) -> QColor:
-    """A no-text pixel of the row: the far right, clear of the elided text."""
-    return _pixel(widget, _delegate(widget, idx), fx=0.97)
+    """A no-text pixel of the row: four px inside the right edge, clear of
+    the caption (task 4.2 makes the name ride flush right — the date truncates
+    first — so the extreme edge column can carry the last name glyph)."""
+    delegate = _delegate(widget, idx)
+    scene = delegate.mapToScene(QPointF(delegate.width() - 4, delegate.height() / 2))
+    image = _grab(widget)
+    scale = image.width() / max(widget.quick.width(), 1)
+    return image.pixelColor(
+        min(max(int(scene.x() * scale), 0), image.width() - 1),
+        min(max(int(scene.y() * scale), 0), image.height() - 1),
+    )
 
 
 def _detail_item(widget, idx: int):

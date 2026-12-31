@@ -198,9 +198,10 @@ class TestCaptionCarriers:
                 )
             ]
         )
-        assert rows[0].caption == (
-            "День Маски 44 г. до н.э. — 10 Второмес 40 г. до н.э. · Заговор"
+        assert rows[0].date_part == (
+            "День Маски 44 г. до н.э. — 10 Второмес 40 г. до н.э."
         )
+        assert rows[0].name == "Заговор"
 
     def test_detail_panel_header_prints_the_intercalary_name(self):
         _custom()
